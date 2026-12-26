@@ -1,0 +1,15 @@
+node_modules/
+.env
+.env.*
+!.env.example
+session/
+sessions/
+auth/
+auth_state/
+data/
+database/
+*.sqlite*
+*.log
+*.vcf
+*.zip
+*creds*.json

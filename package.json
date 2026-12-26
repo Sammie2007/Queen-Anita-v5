@@ -1,0 +1,10 @@
+{
+  "name": "sammie-md",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Original dependency-free command engine and offline development starter",
+  "type": "module",
+  "scripts": { "start": "node src/cli.js", "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "license": "Apache-2.0"
+}
