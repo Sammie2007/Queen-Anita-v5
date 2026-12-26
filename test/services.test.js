@@ -114,3 +114,48 @@ test('pairing page uses safe configured branding instead of fixed Anita/Sammie t
     assert.doesNotMatch(page,/__BOT_NAME__/);
   }finally{await server.close();}
 });
+
+test('private Gradio AI authenticates both requests and sends only explicit prompt',async()=>{
+  const endpoint='https://jinwah-sammie-ai.hf.space/gradio_api/call/chat';
+  const config=readConfig({AI_PROVIDER:'gradio',AI_ENDPOINT:endpoint,AI_API_KEY:'test-token',AI_MODEL:'model'});
+  const calls=[];
+  const result=await askAI(config,'instruction','explicit text',async(url,options)=>{
+    calls.push({url,options});
+    if(calls.length===1)return new Response(JSON.stringify({event_id:'job-123'}));
+    return new Response('event: heartbeat\r\ndata: null\r\n\r\nevent: complete\r\ndata: ["Mock cloud answer"]\r\n\r\n');
+  });
+  assert.equal(result,'Mock cloud answer');
+  assert.equal(calls.length,2);
+  assert.equal(calls[0].url,endpoint);
+  assert.equal(calls[1].url,endpoint+'/job-123');
+  assert.deepEqual(JSON.parse(calls[0].options.body),{data:['instruction','explicit text']});
+  assert.equal(calls[1].options.method,'GET');
+  for(const {options} of calls){
+    assert.equal(options.headers.authorization,'Bearer test-token');
+    assert.equal(options.redirect,'error');
+  }
+});
+
+test('Gradio AI validates endpoint and rejects unsafe job IDs without a second request',async()=>{
+  const valid='https://jinwah-sammie-ai.hf.space/call/chat';
+  const env={AI_PROVIDER:'gradio',AI_API_KEY:'test-token',AI_MODEL:'model'};
+  for(const endpoint of ['https://evil.example/call/chat','https://jinwah-sammie-ai.hf.space.evil.example/call/chat','https://jinwah-sammie-ai.hf.space/call/chat?q=x','https://jinwah-sammie-ai.hf.space:444/call/chat','https://jinwah-sammie-ai.hf.space/wrong','https://user:pw@jinwah-sammie-ai.hf.space/call/chat']){
+    assert.throws(()=>readConfig({...env,AI_ENDPOINT:endpoint}));
+  }
+  assert.throws(()=>readConfig({AI_PROVIDER:'unknown'}));
+  const config=readConfig({...env,AI_ENDPOINT:valid});
+  let calls=0;
+  await assert.rejects(()=>askAI(config,'instruction','text',async()=>{calls++;return new Response(JSON.stringify({event_id:'../../evil'}));}),/invalid job ID/);
+  assert.equal(calls,1);
+  await assert.rejects(()=>askAI({...config,aiEndpoint:'https://evil.example/call/chat'},'instruction','text',async()=>{throw Error('must not fetch');}),/Invalid Gradio AI endpoint/);
+});
+
+test('Gradio AI returns controlled errors for queue failure, invalid response and oversized body',async()=>{
+  const config=readConfig({AI_PROVIDER:'gradio',AI_ENDPOINT:'https://sam-ai.hf.space/call/chat',AI_API_KEY:'test-token',AI_MODEL:'model'});
+  const run=stream=>askAI(config,'instruction','text',async(_url,{method})=>method==='POST'
+    ?new Response('{"event_id":"job"}'):new Response(stream));
+  await assert.rejects(()=>run('event: error\ndata: ["do not expose server error"]\n\n'),/AI job failed/);
+  await assert.rejects(()=>run('event: heartbeat\ndata: null\n\n'),/did not complete/);
+  await assert.rejects(()=>run('event: complete\ndata: []\n\n'),/no response/);
+  await assert.rejects(()=>run('x'.repeat(65000)),/size limit/);
+});

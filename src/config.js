@@ -21,15 +21,21 @@ export function readConfig(env = process.env) {
   const mediaMb = Number(env.MAX_MEDIA_MB || 12), pairPort = Number(env.PAIR_PORT || 8765);
   if (!Number.isInteger(mediaMb) || mediaMb < 1 || mediaMb > 32) throw new Error('MAX_MEDIA_MB must be 1–32.');
   if (!Number.isInteger(pairPort) || pairPort < 1024 || pairPort > 65535) throw new Error('PAIR_PORT must be 1024–65535.');
+  const aiProvider = env.AI_PROVIDER || 'openai';
+  if (!['openai','gradio'].includes(aiProvider)) throw new Error('AI_PROVIDER must be openai or gradio.');
   let aiEndpoint = null;
   if (env.AI_ENDPOINT) {
     aiEndpoint = new URL(env.AI_ENDPOINT);
     if (aiEndpoint.protocol !== 'https:' || aiEndpoint.username || aiEndpoint.password || aiEndpoint.hash) throw new Error('AI_ENDPOINT must be an HTTPS URL without credentials or fragments.');
   }
+  if (aiProvider === 'gradio' && aiEndpoint && (
+    !/^[a-z0-9-]+\.hf\.space$/i.test(aiEndpoint.hostname) || aiEndpoint.port || aiEndpoint.search ||
+    !/^\/(?:gradio_api\/)?call\/chat$/.test(aiEndpoint.pathname)
+  )) throw new Error('Gradio AI_ENDPOINT must be a private Space HTTPS /gradio_api/call/chat or /call/chat URL.');
   const downloadHosts = (env.DOWNLOAD_HOSTS || '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
   if (downloadHosts.some(x => !/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/.test(x))) throw new Error('DOWNLOAD_HOSTS must be exact HTTPS hostnames.');
   return Object.freeze({ name, ownerName, prefix, ownerNumber, mode, timeZone,
-    dataDir: path.resolve(env.DATA_DIR || './data'), pairPort, aiEndpoint: aiEndpoint?.href,
+    dataDir: path.resolve(env.DATA_DIR || './data'), pairPort, aiProvider, aiEndpoint: aiEndpoint?.href,
     aiKey: env.AI_API_KEY || '', aiModel: env.AI_MODEL || '', downloadHosts,
     antiCall: flag(env.ANTI_CALL), autoRead: flag(env.AUTO_READ), autoTyping: flag(env.AUTO_TYPING),
     autoViewStatus: flag(env.AUTO_VIEW_STATUS), commandReact: env.COMMAND_REACT===undefined || flag(env.COMMAND_REACT),
