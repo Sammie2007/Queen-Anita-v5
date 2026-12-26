@@ -9,20 +9,22 @@ export function registerMedia(add) {
     image: {input:['image','video','sticker'],out:b=>({image:b,caption:'Converted image'})},
     audio: {input:['audio','video'],out:b=>({audio:b,mimetype:'audio/mpeg'})},
     voice: {input:['audio','video'],out:b=>({audio:b,mimetype:'audio/ogg; codecs=opus',ptt:true})},
+    hdvideo: {input:['video'],out:b=>({video:b,caption:'Sharpened/upscaled video (not AI restoration)'})},
     compress: {input:['video'],out:b=>({video:b,caption:'Compressed video'})},
     tovideo: {input:['image','sticker','video'],out:b=>({video:b,caption:'Converted video'})}
   };
-  for(const [name,description] of [['sticker','Make a sticker from attached/quoted media'],['image','Convert sticker or media to image'],['audio','Extract audio from your attached media'],['voice','Convert your audio to voice note'],['compress','Compress a short video'],['tovideo','Convert ordinary sticker/image to short video']]){
+  for(const [name,description] of [['sticker','Make a sticker from attached/quoted media'],['image','Convert sticker or media to image'],['audio','Extract audio from your attached media'],['voice','Convert your audio to voice note'],['compress','Compress a short video'],['hdvideo','Sharpen and upscale a short video locally'],['tovideo','Convert ordinary sticker/image to short video']]){
     a(name,description,async ctx=>{
       const media=ctx.media;
       if(!media||!types[name].input.includes(media.kind))return ctx.reply('Attach supported media or reply to a normal media message. View-once and deleted messages are not processed.');
       const out=await ctx.withMedia(async()=>ffmpegConvert(await ctx.readMedia(media),name,ctx.config));
       return ctx.send(types[name].out(out));
-    },{aliases:name==='sticker'?['s','stiker']:name==='image'?['toimage','toimg']:name==='audio'?['toaudio','tomp3']:name==='voice'?['tovn','toptt']:[]});
+    },{aliases:name==='sticker'?['s','stiker']:name==='image'?['toimage','toimg']:name==='audio'?['toaudio','tomp3','saudio','ttmp3']:name==='voice'?['tovn','toptt']:[]});
   }
   const descriptions={bass:'Bass boost',deep:'Lower pitch',fast:'Speed up',slow:'Slow down',nightcore:'Higher pitch and tempo',reverse:'Reverse audio',robot:'Robot effect',smooth:'Gentle low-pass filter',chipmunk:'High-pitch effect',crunch:'Gentle lo-fi effect',normalize:'Normalize audio level',hd:'Sharpen and upscale (not AI restoration)',grayscale:'Black and white',brighten:'Brighten image',blur:'Blur image'};
   for(const name of Object.keys(audioEffects)){
     a(name,descriptions[name]+' on attached/quoted audio',async ctx=>{
+      if(name==='reverse'&&ctx.args&&!ctx.media)return ctx.reply([...ctx.args].reverse().join(''));
       if(!ctx.media||!['audio','video'].includes(ctx.media.kind))return ctx.reply('Reply to ordinary audio or video you have permission to edit.');
       const audio=await ctx.withMedia(async()=>ffmpegConvert(await ctx.readMedia(ctx.media),name,ctx.config));
       return ctx.send({audio,mimetype:'audio/mpeg'});
@@ -40,7 +42,7 @@ export function registerMedia(add) {
     if(!ctx.args||ctx.args.length>2000)return ctx.reply('Provide a direct authorized HTTPS image or PDF link.');
     const {buffer,type}=await ctx.withMedia(()=>downloadAllowed(ctx.args,ctx.config));
     return ctx.send(type==='application/pdf'?{document:buffer,mimetype:type,fileName:'download.pdf'}:{image:buffer,caption:'Authorized file'});
-  },{enabled:ctx=>ctx.config.downloadHosts.length>0});
+  },{enabled:ctx=>ctx.config.downloadHosts.length>0,aliases:['dl','aio']});
   a('react','React to the quoted message with one emoji',async ctx=>{
     if(!ctx.quotedKey||!/^\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?$/u.test(ctx.args))return ctx.reply('Reply to a normal message with '+ctx.config.prefix+'react 👍.');
     return ctx.send({react:{text:ctx.args,key:ctx.quotedKey}});

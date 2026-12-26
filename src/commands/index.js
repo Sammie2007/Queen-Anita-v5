@@ -4,6 +4,9 @@ import { registerFun } from './fun.js';
 import { registerMedia } from './media.js';
 import { registerAI } from './ai.js';
 import { registerRpg } from './rpg.js';
+import { registerExtras } from './extras.js';
+import { registerSearch } from './search.js';
+import { registerProviderRoutes } from './provider-routes.js';
 
 export function createRegistry() {
   const registry = new Map();
@@ -13,6 +16,6 @@ export function createRegistry() {
     for (const key of [name,...aliases]) { if (registry.has(key)) throw Error('Duplicate command: '+key); registry.set(key,entry); }
     canonical.push(entry);
   };
-  for (const register of [registerCore,registerGroup,registerFun,registerRpg,registerMedia,registerAI]) register(add);
+  for (const register of [registerCore,registerGroup,registerFun,registerRpg,registerMedia,registerAI,registerExtras,registerSearch,registerProviderRoutes]) register(add);
   return { registry, canonical };
 }

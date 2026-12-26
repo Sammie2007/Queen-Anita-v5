@@ -61,7 +61,7 @@ export function registerFun(add){
     if(win('O')||b.every(Boolean)){ctx.games.ttt.delete(key);return ctx.reply(boardText(b)+(win('O')?'\nBot wins!':'\nDraw!'));}
     return ctx.reply(boardText(b)+'\nYour turn.');
   });
-  a('cancelgame','Cancel your active game',ctx=>{const k=ctx.chat+':'+ctx.sender;ctx.games.quiz.delete(k);ctx.games.ttt.delete(k);return ctx.reply('Game cancelled.');});
+  a('cancelgame','Cancel your active game',ctx=>{const k=ctx.chat+':'+ctx.sender;ctx.games.quiz.delete(k);ctx.games.ttt.delete(k);ctx.games.hangman.delete(k);return ctx.reply('Game cancelled.');});
   const r=(name,description,handler,opts={})=>a(name,description,handler,{category:'RPG',...opts});
   r('profile','Virtual game profile',async ctx=>{
     const p=await ctx.store.player(ctx.sender,p=>p);

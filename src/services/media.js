@@ -43,6 +43,7 @@ export function ffmpegConvert(input, kind, config) {
     image:['-frames:v','1','-vf','scale=1280:1280:force_original_aspect_ratio=decrease','-c:v','png','-f','image2pipe'],
     audio:['-t','120','-vn','-c:a','libmp3lame','-b:a','96k','-f','mp3'],
     voice:['-t','120','-vn','-c:a','libopus','-b:a','32k','-f','ogg'],
+    hdvideo:['-t','20','-vf',"scale=w='min(iw*2,1280)':h='min(ih*2,1280)':force_original_aspect_ratio=decrease:force_divisible_by=2,unsharp=5:5:0.45",'-c:v','libx264','-preset','veryfast','-crf','24','-c:a','aac','-b:a','96k','-movflags','frag_keyframe+empty_moov','-f','mp4'],
     compress:['-t','30','-vf','scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2','-c:v','libx264','-preset','veryfast','-crf','30','-c:a','aac','-b:a','64k','-movflags','frag_keyframe+empty_moov','-f','mp4'],
     tovideo:['-t','8','-vf','scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2,tpad=stop_mode=clone:stop_duration=2,fps=15','-an','-c:v','libx264','-pix_fmt','yuv420p','-preset','veryfast','-movflags','frag_keyframe+empty_moov','-f','mp4']
   };

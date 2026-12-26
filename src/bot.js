@@ -1,5 +1,5 @@
 import { readConfig } from './config.js';
-import { memoryStore, accountPrefs } from './store.js';
+import { memoryStore, accountPrefs, effectiveConfig } from './store.js';
 import { createRegistry } from './commands/index.js';
 import { allowed } from './commands/core.js';
 import { identify, isGroup, isUser, identities, findParticipant, isAdmin, participantIds, matches } from './identity.js';
@@ -10,7 +10,7 @@ import { collect, ffmpegConvert } from './services/media.js';
 export function createBot({config=readConfig({}),store=memoryStore(),now=Date.now,random=Math.random,fetcher=fetch,onError=()=>{}}={}) {
   const {registry,canonical}=createRegistry();
   const started=now();
-  const games={quiz:new Map(),ttt:new Map()};
+  const games={quiz:new Map(),ttt:new Map(),hangman:new Map()};
   const messageIds=boundedCache(3000,10*60*1000), groupCache=boundedCache(200,30000), warned=boundedCache(2000,30000);
   const awayNotified=boundedCache(1500,60000);
   const viewedStatuses=boundedCache(2000,24*60*60*1000), statusLimit=new WindowCounter({windowMs:60000,maxKeys:1});
@@ -42,6 +42,7 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
     catch {return null;}
   }
   async function handle(sock,m){
+    const current=effectiveConfig(store,config);
     const key=m?.key||{},chat=key.remoteJid;
     if(chat==='status@broadcast'){await viewStatus(sock,m);return;}
     if(!key.id||(!isGroup(chat)&&!isUser(chat))||!m.message)return;
@@ -55,8 +56,8 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
     let who=identify(key,ownIds,config);
     if(!who.id)return;
     const group=isGroup(chat),prefs=group?store.group(chat):null;
-    const isCommand=msg.text.startsWith(config.prefix);
-    const body=isCommand?msg.text.slice(config.prefix.length).trim():'';
+    const isCommand=msg.text.startsWith(current.prefix);
+    const body=isCommand?msg.text.slice(current.prefix.length).trim():'';
     const cmdMatch=/^([^\s]+)(?:\s+([\s\S]*))?$/u.exec(body);
     const cmd=cmdMatch?.[1]?.toLowerCase()||'',args=cmdMatch?.[2]?.trim()||'';
     const publicMode=mode()==='public';
@@ -82,14 +83,14 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
     const groupControl=group&&cmd==='group'&&(admin||who.owner||granted||publicMode);
     if(group&&cmd&&!groupControl&&(prefs.commandsPaused||!(who.owner||granted||publicMode&&prefs.enabled)))return;
     const send=async content=>{
-      if(content.text?.startsWith(config.prefix))content={...content,text:'↳ '+content.text};
-      if(content.caption?.startsWith(config.prefix))content={...content,caption:'↳ '+content.caption};
+      if(content.text?.startsWith(current.prefix))content={...content,text:'↳ '+content.text};
+      if(content.caption?.startsWith(current.prefix))content={...content,caption:'↳ '+content.caption};
       const sent=await sock.sendMessage(chat,content);
       if(sent?.key?.id)messageIds.set(chat+':'+sent.key.id,true,now());
       return sent;
     };
     const reply=text=>send({text:String(text).slice(0,7000)});
-    const ctx={config,store,canonical,chat,group,groupEnabled:group&&prefs.enabled&&!prefs.commandsPaused,meta,sock,owner:who.owner,granted,ownIds,admin,botAdmin,sender:who.id,now:now(),random,fetcher,games,withMedia,withAI,send,reply,...msg,args,cmd,
+    const ctx={config:current,store,canonical,chat,group,groupEnabled:group&&prefs.enabled&&!prefs.commandsPaused,meta,sock,owner:who.owner,granted,ownIds,admin,botAdmin,sender:who.id,now:now(),random,fetcher,games,withMedia,withAI,send,reply,...msg,args,cmd,
       targetFromQuote:()=>msg.quotedSender?findParticipant(meta?.participants,[msg.quotedSender]):null,
       target:()=>msg.mentions.length===1?findParticipant(meta?.participants,msg.mentions):msg.mentions.length===0&&msg.quotedSender?findParticipant(meta?.participants,[msg.quotedSender]):null,
       async readMedia(media){
@@ -97,7 +98,7 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
         if(size>config.maxMedia)throw Error('Media exceeds configured size limit.');
         return collect(await sock.downloadContentFromMessage(media.message,media.kind),config.maxMedia);
       }};
-    if(config.autoRead&&!key.fromMe&&cmd)try{await sock.readMessages([key]);}catch{}
+    if(current.autoRead&&!key.fromMe&&cmd)try{await sock.readMessages([key]);}catch{}
     if(group&&prefs.enabled&&!prefs.commandsPaused&&publicMode&&!key.fromMe&&cmd!=='group'){
       const count=spam.hit(chat+':'+who.id,ctx.now), why=violation(ctx,prefs,count);
       if(why){
@@ -126,16 +127,16 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
     }
     if(!cmd)return;
     if(commandsLimit.hit(chat+':'+who.id,ctx.now)>5)return;
-    if(!entry)return reply('Unknown command. Try '+config.prefix+'menu.');
-    if(!allowed(entry,ctx))return reply(entry.enabled&&!entry.enabled(ctx)?'This feature is not configured.':entry.role==='admin'&&group&&admin&&!ctx.groupEnabled?'A group admin must enable group controls with '+config.prefix+'group on.':'You do not have permission to use this command.');
+    if(!entry)return reply('Unknown command. Try '+current.prefix+'menu.');
+    if(!allowed(entry,ctx))return reply(entry.enabled&&!entry.enabled(ctx)?'This feature is not configured.':entry.role==='admin'&&group&&admin&&!ctx.groupEnabled?'A group admin must enable group controls with '+current.prefix+'group on.':'You do not have permission to use this command.');
     // Acknowledge accepted commands once, including commands sent by the linked owner to themselves.
     if(((who.owner||granted)&&accountPrefs(store,config).commandReact)||(group&&prefs.enabled&&!prefs.commandsPaused&&publicMode&&!key.fromMe&&prefs.autoReact)){
       try{await send({react:{text:'✅',key}});}catch{}
     }
-    if(config.autoTyping&&!key.fromMe)try{await sock.sendPresenceUpdate('composing',chat);}catch{}
+    if(current.autoTyping&&!key.fromMe)try{await sock.sendPresenceUpdate('composing',chat);}catch{}
     try{await entry.handler(ctx);}
     catch(err){onError('command:'+entry.name);await reply('Command could not complete. Check configuration, permissions, or try again.');}
-    finally{if(config.autoTyping&&!key.fromMe)try{await sock.sendPresenceUpdate('paused',chat);}catch{}}
+    finally{if(current.autoTyping&&!key.fromMe)try{await sock.sendPresenceUpdate('paused',chat);}catch{}}
     // Drop expired in-memory games; no chat history is retained.
     for(const map of Object.values(games))for(const [k,g] of map)if(g.expires<ctx.now)map.delete(k);
   }

@@ -7,6 +7,9 @@ const initial = () => ({ version: 1, salt: randomBytes(32).toString('hex'), mode
 export function accountPrefs(store,config){
   const saved=store.read(s=>s.automation)||{};
   return {
+    autoRead: typeof saved.autoRead==='boolean'?saved.autoRead:config.autoRead===true,
+    autoTyping: typeof saved.autoTyping==='boolean'?saved.autoTyping:config.autoTyping===true,
+    antiCall: typeof saved.antiCall==='boolean'?saved.antiCall:config.antiCall===true,
     autoViewStatus: typeof saved.autoViewStatus==='boolean'?saved.autoViewStatus:config.autoViewStatus===true,
     commandReact: typeof saved.commandReact==='boolean'?saved.commandReact:config.commandReact!==false
   };
@@ -106,4 +109,9 @@ export async function openStore(dir) {
     await writeFile(temp, JSON.stringify(data), { mode: 0o600, flag:'wx' });
     await rename(temp,file);
   });
+}
+
+export function effectiveConfig(store,config){
+  const saved=store.read(s=>s.branding)||{};
+  return {...config,...accountPrefs(store,config),name:typeof saved.name==='string'&&saved.name.length>=1&&saved.name.length<=60?saved.name:config.name,prefix:typeof saved.prefix==='string'&&/^[^\s\w]{1,3}$/u.test(saved.prefix)?saved.prefix:config.prefix};
 }

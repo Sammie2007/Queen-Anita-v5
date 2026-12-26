@@ -378,15 +378,106 @@ test('persistent state writes atomically, hashes keys, and preserves data',async
     const store=await openStore(dir);
     await store.update(s=>{delete s.automation;});
     const previous=await openStore(dir);
-    assert.deepEqual(accountPrefs(previous,readConfig({})),{autoViewStatus:false,commandReact:true});
-    await store.update(s=>{s.automation={autoViewStatus:true,commandReact:false};});
+    assert.deepEqual(accountPrefs(previous,readConfig({})),{autoRead:false,autoTyping:false,antiCall:false,autoViewStatus:false,commandReact:true});
+    await store.update(s=>{s.automation={autoRead:false,autoTyping:false,antiCall:false,autoViewStatus:true,commandReact:false};});
     await Promise.all([store.player(guest,p=>p.coins+=10),store.player(guest,p=>p.coins+=15)]);
     await store.setGroup(group,{enabled:true});
     const restored=await openStore(dir);
     assert.equal(restored.group(group).enabled,true);
-    assert.deepEqual(accountPrefs(restored,readConfig({})),{autoViewStatus:true,commandReact:false});
+    assert.deepEqual(accountPrefs(restored,readConfig({})),{autoRead:false,autoTyping:false,antiCall:false,autoViewStatus:true,commandReact:false});
     assert.equal((await restored.player(guest,p=>p)).coins,25);
     assert.ok(!JSON.stringify(restored.read(s=>s)).includes(guest));assert.equal((await stat(path.join(dir,'state.json'))).mode&0o777,0o600);
     await restored.forget(guest,group);assert.equal((await restored.player(guest,p=>p)).coins,0);
   }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('expanded local tools and hangman are functional',async()=>{
+ const f=fixture();
+ assert.equal(reply(await f.send('.upper Sammie')),'SAMMIE');
+ assert.equal(reply(await f.send('.reverse abc')),'cba');
+ assert.equal(reply(await f.send('.b64encode Sammie')),'U2FtbWll');
+ assert.equal(reply(await f.send('.b64decode U2FtbWll')),'Sammie');
+ assert.match(reply(await f.send('.hangman')),/_ _ _ _ _ _/);
+ f.tick(11000);
+ assert.match(reply(await f.send('.hangman b')),/^b _ _ _ _ _/);
+ assert.match(reply(await f.send('.hangman a')),/^b a _ a _ a/);
+ assert.match(reply(await f.send('.hangman n')),/You won.*banana/);
+ assert.match(reply(await f.send('.joke')),/computer/);
+});
+test('name, command prefix, and automation are persistent owner settings',async()=>{
+ const f=fixture();
+ assert.match(reply(await f.send('.setprefix !')),/permission/);
+ assert.equal(f.store.read(s=>s.branding),undefined);
+ const owner={from:self,chat:self,fromMe:true};
+ assert.match(reply(await f.send('.setbotname Sammie-X',owner)),/Sammie-X/);
+ assert.match(reply(await f.send('.setprefix !',owner)),/Prefix changed/);
+ assert.deepEqual(await f.send('.ping',owner),[]);
+ assert.match(reply(await f.send('!menu',owner)),/Sammie-X/);
+ assert.match(reply(await f.send('!autoread on',owner)),/on/);
+ assert.equal(accountPrefs(f.store,readConfig({})).autoRead,true);
+ assert.deepEqual(f.store.read(s=>s.branding),{name:'Sammie-X',prefix:'!'});
+ assert.match(reply(await f.send('!ping')),/Pong/);
+});
+test('private notes can only be written and displayed in owner self-chat',async()=>{
+ const f=fixture(),owner={from:self,chat:self,fromMe:true};
+ assert.match(reply(await f.send('.store secret')),/permission/);
+ assert.match(reply(await f.send('.store My note',{...owner,chat:guest})),/self-chat/);
+ assert.match(reply(await f.send('.store My note',owner)),/saved/);
+ assert.match(reply(await f.send('.storelist',owner)),/My note/);
+ assert.match(reply(await f.send('.storeclear yes',owner)),/deleted/);
+ assert.deepEqual(f.store.read(s=>s.notes),[]);
+});
+test('group announcements require enabled group, visible mentions, confirmation and cooldown',async()=>{
+ const f=fixture();
+ const o={from:self,chat:group,fromMe:true};
+ assert.match(reply(await f.send('.tagall yes | hello',o)),/enable/);
+ await f.send('.group on',o);
+ assert.match(reply(await f.send('.tagall hello',o)),/yes/);
+ const a=await f.send('.tagall yes | meeting',o);
+ assert.equal(a.find(x=>x.mentions).mentions.length,3);
+ assert.match(a.find(x=>x.mentions).text,/@/);
+ assert.match(reply(await f.send('.tagadmins yes | another',o)),/10 minutes/);
+ assert.equal((await f.send('.tagall yes | meeting',{from:guest,chat:group})).some(x=>x.mentions),false);
+});
+test('public API tools request only fixed services, validated input, no credentials',async()=>{
+ const seen=[];
+ const f=fixture({}, {fetcher:async(url,opts)=>{
+  seen.push({url,opts});
+  if(url.includes('geocoding-api'))return Response.json({results:[{name:'Lagos',country:'Nigeria',latitude:6.5,longitude:3.4}]});
+  if(url.includes('open-meteo'))return Response.json({current:{temperature_2m:28,apparent_temperature:30,relative_humidity_2m:80,wind_speed_10m:10,time:'2026-12-26T12:00'}});
+  if(url.includes('api.github.com'))return Response.json({full_name:'owner/project',description:'test',stargazers_count:5,forks_count:1});
+  return Response.json({name:'test',version:'1.0'});
+ }});
+ assert.match(reply(await f.send('.weather Lagos')),/28 °C/);
+ assert.match(reply(await f.send('.github owner/project')),/Stars: 5/);
+ assert.match(reply(await f.send('.github owner/..')),/Use github/);
+ assert.match(reply(await f.send('.npm test')),/1.0/);
+ assert.match(reply(await f.send('.ytsearch jazz')),/youtube.com/);
+ assert.equal(seen.length,4);
+ assert.ok(seen.every(x=>x.opts.redirect==='error'&&!x.opts.headers.authorization));
+});
+test('model routes require explicit credentials or matching configured model and do not leak keys',async()=>{
+ const requests=[];
+ const opts={fetcher:async(url,opts)=>{requests.push({url,opts});return Response.json({choices:[{message:{content:'model response'}}]});}};
+ const f=fixture({AI_ENDPOINT:'https://example.com/chat',AI_API_KEY:'private-default-key',AI_MODEL:'gemma-3',AI_ROUTES_JSON:JSON.stringify({qwen:{endpoint:'https://example.org/chat',model:'qwen-test',keyEnv:'QWEN_API_KEY'}}),QWEN_API_KEY:'private-qwen-key'},opts);
+ assert.match(reply(await f.send('.gpt5 hi')),/not configured/);
+ assert.equal(requests.length,0);
+ assert.equal(reply(await f.send('.gemma hi')),'model response');
+ assert.equal(reply(await f.send('.qwen hi')),'model response');
+ assert.equal(JSON.parse(requests[1].opts.body).model,'qwen-test');
+ assert.equal(requests[1].opts.headers.authorization,'Bearer private-qwen-key');
+ const info=reply(await f.send('.providers'));
+ assert.match(info,/gemma/);assert.match(info,/qwen/);assert.doesNotMatch(info,/private-/);
+ assert.throws(()=>readConfig({AI_ROUTES_JSON:'{"gpt":{"endpoint":"http://unsafe.test","model":"gpt","keyEnv":"KEY"}}'}));
+});
+test('optional image generation sends model prompt and returns bounded inline image only',async()=>{
+ const requests=[];
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==','base64');
+ const f=fixture({IMAGE_ROUTES_JSON:JSON.stringify({text2img:{endpoint:'https://example.org/images',model:'test-img',keyEnv:'IMAGE_KEY'}}),IMAGE_KEY:'private-image-key'},{fetcher:async(url,opts)=>{requests.push({url,opts});return Response.json({data:[{b64_json:png.toString('base64')}]});}});
+ assert.match(reply(await f.send('.flux house')),/not configured/);
+ const sent=await f.send('.imagine A garden');
+ assert.deepEqual(sent.find(x=>x.image).image,png);
+ assert.equal(JSON.parse(requests[0].opts.body).prompt,'A garden');
+ assert.equal(requests[0].opts.redirect,'error');
+ assert.equal(requests.length,1);
 });

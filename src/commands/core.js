@@ -14,8 +14,10 @@ export function menu(ctx, category = '') {
     '  Your WhatsApp companion',
     '  Owner: '+ctx.config.ownerName+' · Prefix: '+ctx.config.prefix,
     '  Mode: '+(ctx.store.read(s=>s.mode)||ctx.config.mode),
+    '  Available: '+list.length+' · Registered: '+ctx.canonical.length,
+    '  Details: '+ctx.config.prefix+'menu <category>',
     '╰────────────────────╯',
-    ...sections.flatMap(s=>['\n▸ '+s.toUpperCase(),...list.filter(c=>c.category===s).map(c=>'  '+ctx.config.prefix+c.name+' — '+c.description)]),
+    ...sections.flatMap(s=>['\n▸ '+s.toUpperCase(),...(category?list.filter(c=>c.category===s).map(c=>'  '+ctx.config.prefix+c.name+' — '+c.description):[list.filter(c=>c.category===s).map(c=>ctx.config.prefix+c.name).join('  ')])]),
     ...(list.length?[]:['No commands in that category.'])
   ].join('\n');
 }
@@ -79,10 +81,10 @@ export function registerCore(add) {
       const enabled=ctx.args.toLowerCase()==='on';
       await ctx.store.update(s=>{(s.automation||={})[key]=enabled;});
       return ctx.reply(label+': '+(enabled?'on':'off')+(name==='autoview'&&enabled?'. New statuses will be marked viewed according to WhatsApp receipt settings.':''));
-    },{role:'owner',category:'Owner'});
+    },{role:'owner',category:'Owner',aliases:name==='autoview'?['autoviewstatus']:[]});
   }
   a('settings','Show non-secret settings',ctx=>{
     const prefs=accountPrefs(ctx.store,ctx.config);
-    return ctx.reply('Name: '+ctx.config.name+'\nPrefix: '+ctx.config.prefix+'\nMode: '+(ctx.store.read(s=>s.mode)||ctx.config.mode)+'\nAI: '+(ctx.config.aiKey&&ctx.config.aiModel&&ctx.config.aiEndpoint?'configured':'off')+'\nAuto-read: '+ctx.config.autoRead+'\nAuto-typing: '+ctx.config.autoTyping+'\nAuto-view status: '+(prefs.autoViewStatus?'on':'off')+'\nOwner/allowed-member command reactions: '+(prefs.commandReact?'on':'off'));
-  },{role:'owner',category:'Owner'});
+    return ctx.reply('Name: '+ctx.config.name+'\nPrefix: '+ctx.config.prefix+'\nMode: '+(ctx.store.read(s=>s.mode)||ctx.config.mode)+'\nAI: '+(ctx.config.aiKey&&ctx.config.aiModel&&ctx.config.aiEndpoint?'configured':'off')+'\nAuto-read: '+prefs.autoRead+'\nAuto-typing: '+prefs.autoTyping+'\nAuto-view status: '+(prefs.autoViewStatus?'on':'off')+'\nOwner/allowed-member command reactions: '+(prefs.commandReact?'on':'off'));
+  },{role:'owner',category:'Owner',aliases:['botsettings']});
 }

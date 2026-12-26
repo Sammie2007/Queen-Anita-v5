@@ -97,7 +97,7 @@ export function registerGroup(add) {
       const result=await ctx.sock.groupParticipantsUpdate(ctx.chat,[p.id||p.lid||p.phoneNumber],action);
       if(Array.isArray(result)&&result.some(x=>String(x.status)!=='200'))return ctx.reply('WhatsApp refused the group action. No further action taken.');
       return ctx.reply('Group action completed: '+name+'.');
-    },{aliases:name==='kick'?['remove']:[]});
+    },{aliases:name==='kick'?['remove','kickmeta']:[]});
   }
   for(const [name,setting,description,confirmation,aliases] of [
     ['open','not_announcement','Allow members to send messages','Group opened.',['unmute']],
@@ -113,15 +113,15 @@ export function registerGroup(add) {
   a('setname','Change group name',async ctx=>{
     if(!await mustBotAdmin(ctx))return;if(!ctx.args||ctx.args.length>80)return ctx.reply('Enter a name up to 80 characters.');
     await ctx.sock.groupUpdateSubject(ctx.chat,ctx.args);return ctx.reply('Group name updated.');
-  },{aliases:['setgname','gname']});
+  },{aliases:['setgname','gname','subject']});
   a('setdesc','Change group description',async ctx=>{
     if(!await mustBotAdmin(ctx))return;if(ctx.args.length>500)return ctx.reply('Description is limited to 500 characters.');
     await ctx.sock.groupUpdateDescription(ctx.chat,ctx.args);return ctx.reply('Group description updated.');
-  },{aliases:['setgdesc','gdesc']});
+  },{aliases:['setgdesc','gdesc','desc']});
   a('invite','Get current group invite link',async ctx=>{
     if(!await mustBotAdmin(ctx))return;
     const code=await ctx.sock.groupInviteCode(ctx.chat);return ctx.reply('Share only with people invited by group admins: https://chat.whatsapp.com/'+code);
-  });
+  },{aliases:['link']});
   a('revokeinvite','Reset the group invite link',async ctx=>{
     if(!await mustBotAdmin(ctx))return;await ctx.sock.groupRevokeInvite(ctx.chat);return ctx.reply('Previous invite link revoked.');
   },{aliases:['revoke']});
@@ -138,7 +138,7 @@ export function registerGroup(add) {
   });
   a('resetwarn','Clear one member’s warnings',async ctx=>{
     const p=await targetFor(ctx);if(!p)return;await ctx.store.update(s=>{for(const id of participantIds(p))delete s.warnings[ctx.store.key('warn',ctx.chat,id)];});return ctx.reply('Warnings cleared.');
-  });
+  },{aliases:['clearwarn']});
   a('delete','Delete the quoted group message',async ctx=>{
     if(!await mustBotAdmin(ctx))return;const key=ctx.quotedKey;
     if(!key?.id||!key.participant||!ctx.targetFromQuote())return ctx.reply('Reply directly to a message by a current group member.');

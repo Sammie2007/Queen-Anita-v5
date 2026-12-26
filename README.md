@@ -60,7 +60,7 @@ Notify members before enabling monitoring or automatic actions. The linked accou
 
 ## Commands and features
 
-The menu only lists commands allowed by the current permissions and configuration.
+The menu only lists commands allowed by the current permissions and configuration. Use `.menu tools` or another category for descriptions. See [expanded commands and provider setup](docs/command-expansion.md) for the newer commands, optional model routes, and exact limitations.
 
 | Category | Commands |
 | --- | --- |
@@ -89,7 +89,7 @@ New game examples: `.math medium`, `.rank`, `.register GameName` (opt into displ
 
 ## Branding
 
-Edit `.env` to set your bot's name, owner name, command prefix (`BOT_PREFIX`) and time zone. If you used the older `PREFIX` setting, rename it to `BOT_PREFIX` to avoid a conflict with Termux's system variable. The local pairing page automatically uses your configured bot name and has its own editable design in `public/`. The menu is generated from the registered commands, not a hardcoded copy of Anita's menu.
+Edit `.env` to set your bot's name, owner name, command prefix (`BOT_PREFIX`) and time zone. If you used the older `PREFIX` setting, rename it to `BOT_PREFIX` to avoid a conflict with Termux's system variable. The owner can also change the runtime name and prefix with `.setbotname` and `.setprefix`; these persist locally and override .env values for command handling. The local pairing page automatically uses your environment-configured bot name and has its own editable design in `public/`. The menu is generated from the registered commands, not a hardcoded copy of Anita's menu.
 
 ## Run on a VPS or Docker
 

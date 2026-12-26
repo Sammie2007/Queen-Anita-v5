@@ -5,6 +5,8 @@ import { spawnSync } from 'node:child_process';
 import { readConfig } from '../src/config.js';
 import { collect,detect,ffmpegConvert,audioEffects,imageEffects } from '../src/services/media.js';
 import { publicIPv4,validateDownload } from '../src/services/download.js';
+import { askVision } from '../src/services/providers.js';
+import { runLocal } from '../src/services/local-tools.js';
 import { askAI } from '../src/services/ai.js';
 import { createPairing } from '../src/transport/pairing.js';
 import { startPairWeb } from '../src/transport/pair-web.js';
@@ -84,6 +86,7 @@ test('real FFmpeg converts synthetic audio and a short video with bounded output
   const video=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color=c=blue:s=32x32:d=0.5','-c:v','libx264','-threads','1','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1']);
   assert.equal(video.status,0,video.stderr?.toString());
   const output=await ffmpegConvert(video.stdout,'compress',config);assert.equal(detect(output),'mp4');
+  assert.equal(detect(await ffmpegConvert(video.stdout,'hdvideo',config)),'mp4');
 });
 test('all new fixed audio and image effects render valid local media',async t=>{
   if(spawnSync('ffmpeg',['-version'],{stdio:'ignore'}).status!==0)return t.skip('FFmpeg unavailable');
@@ -158,4 +161,22 @@ test('Gradio AI returns controlled errors for queue failure, invalid response an
   await assert.rejects(()=>run('event: heartbeat\ndata: null\n\n'),/did not complete/);
   await assert.rejects(()=>run('event: complete\ndata: []\n\n'),/no response/);
   await assert.rejects(()=>run('x'.repeat(65000)),/size limit/);
+});
+
+test('vision sends only the supplied picture and prompt to the explicitly configured model',async()=>{
+ const config=readConfig({AI_ROUTES_JSON:'{"vision":{"endpoint":"https://example.org/chat","model":"vision-test","keyEnv":"VISION_KEY"}}',VISION_KEY:'secret'});
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==','base64');
+ const result=await askVision(config.aiRoutes.vision,'describe this',png,config,async(url,options)=>{
+  assert.equal(url,'https://example.org/chat');assert.equal(options.redirect,'error');
+  const body=JSON.parse(options.body);assert.equal(body.model,'vision-test');
+  assert.deepEqual(body.messages,[{role:'user',content:[{type:'text',text:'describe this'},{type:'image_url',image_url:{url:'data:image/png;base64,'+png.toString('base64')}}]}]);
+  return Response.json({choices:[{message:{content:'description'}}]});
+ });
+ assert.equal(result,'description');
+});
+test('local optional tools use stdin/stdout without shell expansion and enforce output limits',async()=>{
+ const input=Buffer.from('hello; $(whoami)');
+ const result=await runLocal(process.execPath,['-e','process.stdin.pipe(process.stdout)'],input);
+ assert.deepEqual(result,input);
+ await assert.rejects(()=>runLocal(process.execPath,['-e','process.stdout.write("123")'],Buffer.alloc(0),2),/too large/);
 });

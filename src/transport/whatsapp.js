@@ -1,4 +1,5 @@
 import { boundedCache } from '../services/limits.js';
+import { accountPrefs } from '../store.js';
 import { isUser } from '../identity.js';
 export function createRecentMessages(){
   const cache=boundedCache(500,5*60*1000);
@@ -24,7 +25,8 @@ export function wireSocket({sock,bot,pairing,config,saveCreds,recent,onLog=()=>{
     }
   });
   sock.ev.on('group-participants.update',event=>run(()=>bot.participants(sock,event),'Group update failed.'));
-  if(config.antiCall)sock.ev.on('call',calls=>run(async()=>{
+  sock.ev.on('call',calls=>run(async()=>{
+    if(!(bot.store?accountPrefs(bot.store,config).antiCall:config.antiCall))return;
     for(const c of calls||[])if(c.status==='offer'&&isUser(c.from)&&!c.isGroup&&typeof c.id==='string')await sock.rejectCall(c.id,c.from);
   },'Call rejection failed.'));
 }
