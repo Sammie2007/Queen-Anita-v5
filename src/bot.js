@@ -1,34 +1,140 @@
 import { readConfig } from './config.js';
-
-export function createBot(config = readConfig()) {
-  const commands = new Map();
-  const register = (name, description, run, ownerOnly = false) => {
-    commands.set(name, { description, run, ownerOnly });
-  };
-
-  register('help', 'Show available commands', ({ isOwner }) => {
-    const visible = [...commands].filter(([, c]) => !c.ownerOnly || isOwner);
-    return [config.name + ' — offline command engine', ...visible.map(([name, c]) =>
-      config.prefix + name + ' — ' + c.description)].join('\n');
-  });
-  register('ping', 'Check the command engine', () => 'Pong!');
-  register('echo', 'Repeat text', ({ args }) => args ? args.slice(0, 500) : 'Usage: ' + config.prefix + 'echo <text>');
-  register('settings', 'View bot settings (owner only)', () =>
-    'Name: ' + config.name + '\nPrefix: ' + config.prefix + '\nTransport: offline', true);
-
-  function handle({ text, senderId } = {}) {
-    if (typeof text !== 'string' || text.length > 4000 || !text.startsWith(config.prefix)) return null;
-    const body = text.slice(config.prefix.length).trim();
-    if (!body) return null;
-    const match = /^([^\s]+)(?:\s+([\s\S]*))?$/u.exec(body);
-    if (!match) return null;
-    const [, raw, args = ''] = match;
-    const command = commands.get(raw.toLowerCase());
-    if (!command) return 'Unknown command. Use ' + config.prefix + 'help.';
-    const isOwner = Boolean(config.ownerId && typeof senderId === 'string' && senderId === config.ownerId);
-    if (command.ownerOnly && !isOwner) return 'This command is restricted to the owner.';
-    return command.run({ args, isOwner });
+import { memoryStore } from './store.js';
+import { createRegistry } from './commands/index.js';
+import { allowed } from './commands/core.js';
+import { identify, isGroup, isUser, identities, findParticipant, isAdmin, participantIds, matches } from './identity.js';
+import { parseMessage } from './transport/message.js';
+import { boundedTask, boundedCache, WindowCounter } from './services/limits.js';
+import { violation } from './services/moderation.js';
+import { collect, ffmpegConvert } from './services/media.js';
+export function createBot({config=readConfig({}),store=memoryStore(),now=Date.now,random=Math.random,fetcher=fetch,onError=()=>{}}={}) {
+  const {registry,canonical}=createRegistry();
+  const started=now();
+  const games={quiz:new Map(),ttt:new Map()};
+  const messageIds=boundedCache(3000,10*60*1000), groupCache=boundedCache(200,30000), warned=boundedCache(2000,30000);
+  const awayNotified=boundedCache(1500,60000);
+  const commandsLimit=new WindowCounter({windowMs:10000}), spam=new WindowCounter({windowMs:10000}), totalLimit=new WindowCounter({windowMs:10000});
+  const withMedia=boundedTask(2),withAI=boundedTask(2);
+  const queues=new Map();
+  let active=0;
+  const mode=()=>store.read(s=>s.mode)||config.mode;
+  const ownIdsOf=sock=>identities(sock.user?.id,sock.user?.lid,sock.user?.phoneNumber);
+  async function groupMeta(sock,chat,force=false){
+    if(!force){const cached=groupCache.get(chat,now());if(cached)return cached;}
+    try {const meta=await sock.groupMetadata(chat);if(!Array.isArray(meta?.participants))return null;groupCache.set(chat,meta,now());return meta;}
+    catch {return null;}
   }
-
-  return Object.freeze({ handle });
+  async function handle(sock,m){
+    const key=m?.key||{},chat=key.remoteJid;
+    if(!key.id||(!isGroup(chat)&&!isUser(chat))||!m.message)return;
+    if(messageIds.get(chat+':'+key.id,now()))return;
+    messageIds.set(chat+':'+key.id,true,now());
+    const t=typeof m.messageTimestamp==='number'?m.messageTimestamp:Number(m.messageTimestamp?.toString?.());
+    if(Number.isFinite(t)&&(t*1000<started-120000||t*1000>now()+120000))return;
+    const ownIds=ownIdsOf(sock);
+    const msg=parseMessage(m,ownIds);
+    if(!msg)return;
+    let who=identify(key,ownIds,config);
+    if(!who.id)return;
+    const group=isGroup(chat),prefs=group?store.group(chat):null;
+    const isCommand=msg.text.startsWith(config.prefix);
+    const body=isCommand?msg.text.slice(config.prefix.length).trim():'';
+    const cmdMatch=/^([^\s]+)(?:\s+([\s\S]*))?$/u.exec(body);
+    const cmd=cmdMatch?.[1]?.toLowerCase()||'',args=cmdMatch?.[2]?.trim()||'';
+    const publicMode=mode()==='public';
+    if(!publicMode&&!who.owner)return;
+    if(group&&!prefs.enabled&&cmd!=='group'&&!(who.owner&&['menu','mode','settings','about','ping'].includes(cmd)))return;
+    if(!group&&!cmd)return;
+    if(!cmd&&!group)return;
+    if(msg.text.length>4000&&cmd)return;
+    if(key.fromMe&&!cmd)return;
+    if(totalLimit.hit('all',now())>100)return;
+    const entry=registry.get(cmd);
+    const meta=group?await groupMeta(sock,chat,entry?.role==='admin'||cmd==='poll'):null;
+    if(group&&!meta)return; // Never assume group permissions or membership.
+    const senderPart=findParticipant(meta?.participants,who.ids);
+    if(group&&!senderPart)return;
+    if(senderPart){
+      const ids=identities(...who.ids,...participantIds(senderPart));
+      who={...who,ids,id:ids.find(x=>x.endsWith('@lid'))||ids[0],owner:who.owner||matches(ids,[...(config.ownerNumber?[config.ownerNumber+'@s.whatsapp.net']:[])])};
+    }
+    const botPart=findParticipant(meta?.participants,ownIds);
+    const admin=isAdmin(senderPart),botAdmin=isAdmin(botPart);
+    const send=async content=>{
+      if(content.text?.startsWith(config.prefix))content={...content,text:'↳ '+content.text};
+      if(content.caption?.startsWith(config.prefix))content={...content,caption:'↳ '+content.caption};
+      const sent=await sock.sendMessage(chat,content);
+      if(sent?.key?.id)messageIds.set(chat+':'+sent.key.id,true,now());
+      return sent;
+    };
+    const reply=text=>send({text:String(text).slice(0,7000)});
+    const ctx={config,store,canonical,chat,group,meta,sock,owner:who.owner,ownIds,admin,botAdmin,sender:who.id,now:now(),random,fetcher,games,withMedia,withAI,send,reply,...msg,args,cmd,
+      targetFromQuote:()=>msg.quotedSender?findParticipant(meta?.participants,[msg.quotedSender]):null,
+      target:()=>msg.mentions.length===1?findParticipant(meta?.participants,msg.mentions):msg.mentions.length===0&&msg.quotedSender?findParticipant(meta?.participants,[msg.quotedSender]):null,
+      async readMedia(media){
+        const size=Number(media.message.fileLength?.toString?.()||0);
+        if(size>config.maxMedia)throw Error('Media exceeds configured size limit.');
+        return collect(await sock.downloadContentFromMessage(media.message,media.kind),config.maxMedia);
+      }};
+    if(config.autoRead&&!key.fromMe&&cmd)try{await sock.readMessages([key]);}catch{}
+    if(group&&prefs.enabled&&publicMode&&!key.fromMe){
+      const count=spam.hit(chat+':'+who.id,ctx.now), why=violation(ctx,prefs,count);
+      if(why){
+        if(botAdmin)try{await sock.sendMessage(chat,{delete:key});}catch{}
+        if(!warned.get(chat+':'+who.id,ctx.now)){
+          warned.set(chat+':'+who.id,true,ctx.now);
+          await reply(botAdmin?'Group rule triggered: '+why+'.':'Group rule triggered: '+why+'. Ask a group admin to review.');
+        }
+        return;
+      }
+      if(msg.mentions.length===1&&!cmd){
+        const target=findParticipant(meta.participants,msg.mentions);
+        if(target){
+          const ids=participantIds(target),awayId=ids.find(x=>x.endsWith('@lid'))||ids[0];
+          const away=store.read(s=>s.afk[store.key('afk',chat,awayId)]);
+          const noticeKey=chat+':'+who.id+':'+awayId;
+          if(away&&!awayNotified.get(noticeKey,ctx.now)){
+            awayNotified.set(noticeKey,true,ctx.now);
+            await reply('The mentioned member is away'+(away.reason?': '+away.reason:'.'));
+          }
+        }
+      }
+      if(prefs.autoReact&&cmd)try{await send({react:{text:'✅',key}});}catch{}
+      if(prefs.autoSticker&&!cmd&&msg.directMedia?.kind==='image')try{
+        await withMedia(async()=>{const input=await ctx.readMedia(msg.directMedia);const result=await ffmpegConvert(input,'sticker',config);await send({sticker:result});});return;
+      }catch{onError('auto-sticker');return;}
+    }
+    if(!cmd)return;
+    if(!publicMode&&!who.owner)return;
+    if(commandsLimit.hit(chat+':'+who.id,ctx.now)>5)return;
+    if(!entry)return reply('Unknown command. Try '+config.prefix+'menu.');
+    if(!allowed(entry,ctx))return reply(entry.enabled&&!entry.enabled(ctx)?'This feature is not configured.':'You do not have permission to use this command.');
+    if(config.autoTyping&&!key.fromMe)try{await sock.sendPresenceUpdate('composing',chat);}catch{}
+    try{await entry.handler(ctx);}
+    catch(err){onError('command:'+entry.name);await reply('Command could not complete. Check configuration, permissions, or try again.');}
+    finally{if(config.autoTyping&&!key.fromMe)try{await sock.sendPresenceUpdate('paused',chat);}catch{}}
+    // Drop expired in-memory games; no chat history is retained.
+    for(const map of Object.values(games))for(const [k,g] of map)if(g.expires<ctx.now)map.delete(k);
+  }
+  async function enqueue(sock,m){
+    if(active>=200)return;
+    const chat=m?.key?.remoteJid;if(!chat)return;
+    active++;
+    const prev=queues.get(chat)||Promise.resolve();
+    const task=prev.catch(()=>{}).then(()=>handle(sock,m)).catch(()=>onError('message')).finally(()=>{active--;if(queues.get(chat)===task)queues.delete(chat);});
+    queues.set(chat,task);return task;
+  }
+  async function participants(sock,event){
+    const chat=event?.id;if(!isGroup(chat))return;
+    groupCache.delete(chat);
+    const prefs=store.group(chat);if(mode()!=='public'||!prefs.enabled)return;
+    const add=event.action==='add',remove=event.action==='remove';
+    if((add&&prefs.welcome)||(remove&&prefs.goodbye)){
+      const count=Array.isArray(event.participants)?event.participants.length:0;
+      if(!count)return;
+      const text=add?'Welcome '+(count===1?'to the group!':count+' new members!')+(prefs.rules?'\nRules: '+prefs.rules:''):'Goodbye to '+(count===1?'the departing member.':count+' departing members.');
+      await sock.sendMessage(chat,{text});
+    }
+  }
+  return { enqueue,participants,mode,commandCount:canonical.length,canonical,store };
 }

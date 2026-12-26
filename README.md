@@ -1,29 +1,105 @@
-# Sammie-MD (working name)
+# Sammie-MD
 
-An original, dependency-free offline command-engine starter for a future WhatsApp bot. This branch deliberately excludes the legacy Anita V5 archive and its opaque remote loader.
+**Your WhatsApp companion — original, readable and self-hosted.**
 
-**Current status:** local command routing only. No WhatsApp transport, pairing, live messaging, external APIs, or user database is implemented. Do not deploy this branch as a live WhatsApp bot.
+Sammie-MD is an independently developed WhatsApp linked-device bot with a branded menu, private local pairing, modular commands, group controls, media conversion, games and RPG rewards, and optional AI. No Anita V5 payload, inherited users, access tokens, or third-party pairing service is used.
 
-## Try it locally
+## Quick start — Linux, Windows, macOS or Android (Termux)
 
-Use Node.js 20 or newer. No dependencies need to be installed.
+You need Node.js **22.13+ (24 LTS recommended)**, npm, Git, an internet connection, and FFmpeg for media conversion. Baileys is an unofficial WhatsApp Web library, not an official WhatsApp API; use it only for your own authorized account and follow WhatsApp's terms. Linked-device protocol changes or account restrictions can interrupt service. Do not use it for unsolicited or bulk messaging.
 
 ```sh
+git clone --branch security/clean-starter https://github.com/Sammie2007/Queen-Anita-v5.git Sammie-MD
+cd Sammie-MD
+npm ci --ignore-scripts
+cp .env.example .env
 npm test
-npm start -- .help
-npm start -- .ping
-npm start -- .echo Hello
+npm run demo -- .menu
 ```
 
-Set the environment variables in `.env.example` in your shell if you want to change the name or prefix. The starter does not read .env files automatically. Owner commands are tested using synthetic identifiers, not account credentials.
+The demo is offline. On Termux, install Node.js and FFmpeg using the package manager before running the commands. On Windows, copy `.env.example` to `.env` manually and ensure FFmpeg is on PATH. The package lock pins the actual dependency resolution.
 
-## Security
+### 1. Pair your own account (once)
 
-- No remote JavaScript is downloaded or executed.
-- No real session credentials or contact data are included.
-- Owner-only commands deny access unless the owner is explicitly configured.
-- The next step is a reviewed, independently implemented WhatsApp adapter with secure account setup and no committed credentials.
+Choose one of two ways:
 
-See [the execution audit](docs/anita-loader-audit.md). Removing an archive at the branch tip does not erase existing Git history. The owner must address any previously exposed credentials and private data separately.
+```sh
+npm run pair
+# OR
+npm run pair:web
+```
 
-The working name is provisional. Original Anita V5 code is not reproduced here.
+- **Terminal:** enter your own number, digits only with the country code (e.g. Nigeria's 234). Wait for a pairing code.
+- **Private page:** open the temporary loopback URL printed in your terminal in a browser on the same device. Enter your own number, click Generate pairing code, and wait for the code. Keep the URL and code private.
+- In the WhatsApp app, open Linked Devices, choose Link a Device, then the option to link using your phone number. Enter the code and approve the connection on your phone.
+- Wait for the terminal to show that Sammie-MD is connected. The bot is now running. Restart later with `npm start`; the SQLite session is reused.
+
+The pairing page is deliberately bound to `127.0.0.1`, protected by an ephemeral access token, and never published as a public pairing portal. WhatsApp creates the linking code; Sammie-MD does not create or bypass WhatsApp credentials. A temporary code is not a permanent session ID. Some accounts require passkey verification that the library cannot currently complete.
+
+### 2. Use your bot
+
+By default, only the linked account (and an explicitly configured additional owner number) can use it. Send `.menu` in your own chat as a first test. The default prefix is a dot.
+
+For group use, explicitly send `.mode public` from the linked account. An actual group admin must enable each group's bot with `.group on`. Moderation features remain off until individually enabled. Examples:
+
+```text
+.toggle welcome on
+.toggle antilink on
+.toggle antispam on
+.setrules Be respectful and ask before sharing links.
+.moderation
+```
+
+Notify members before enabling monitoring or automatic actions. The linked account must be a group admin for participant changes and message deletion. The bot never automatically removes people for a filter violation.
+
+## Commands and features
+
+The menu only lists commands allowed by the current permissions and configuration.
+
+| Category | Commands |
+| --- | --- |
+| Essentials | menu/help, ping, about, owner, uptime, echo, time, calc, choose, poll, afk, back, forgetme |
+| Owner | mode, settings |
+| Group | group, toggle, moderation, setrules, rules, badwords, groupinfo, kick/remove, promote, demote, open, close, setname, setdesc, invite, revokeinvite, warn, warnings, resetwarn, delete |
+| Games | dice/roll, coin/flip, rps, quiz, answer, ttt/tictactoe, move, cancelgame |
+| RPG | profile/balance/wallet, daily, work, hunt, shop, buy, heal, inventory |
+| Media | sticker/s, image/toimage, audio/toaudio, voice, compress, download, react |
+| AI | ai, translate, summarize, rewrite |
+
+Virtual coins and inventory have no monetary value. Games run locally.
+
+### Media and AI
+
+- Send an image with `.sticker` in the caption, or reply to an ordinary image/video with `.sticker` to make a still WebP sticker. Reply with `.image` to make a PNG, `.audio` for MP3, `.voice` for Opus, or `.compress` for a short MP4. Use media you have rights to process; FFmpeg is local. View-once media and deleted content are not recovered. Videos/audio are duration- and size-bounded; some formats may not be supported.
+- For direct authorized images or PDFs only, set `DOWNLOAD_HOSTS` to exact trusted hostnames. Redirects, arbitrary/private-network hosts, archives and executables are blocked. Downloaded files are sent back without retaining them. This is not a social media scraper or a protected-content downloader.
+- AI is off by default. To use it, set `AI_ENDPOINT` (the full HTTPS chat-completions endpoint of your chosen provider), `AI_API_KEY` and `AI_MODEL` in your local environment. Only explicit command text is sent — not chat history, sessions or contacts. Tell group users that their AI prompts go to the configured provider. Do not share private data with AI commands.
+- Set `ANTI_CALL=true` to decline incoming direct call offers; `AUTO_READ=true` to mark incoming commands read; `AUTO_TYPING=true` for typing indicators. All are disabled by default. Group auto-react and auto-sticker are separately opt-in.
+
+## Branding
+
+Edit `.env` to set your bot's name, owner name, prefix and time zone. Sammie-MD's local pairing UI has its own source in `public/`. The menu is generated from the registered commands, not a hardcoded copy of Anita's menu.
+
+## Run on a VPS or Docker
+
+Install locally on a Linux VPS and keep Node and the bot running with your own service manager, or build the provided container:
+
+```sh
+docker build -t sammie-md .
+docker volume create sammie-data
+docker run --rm -it --env-file .env -v sammie-data:/app/data sammie-md npm run pair
+# Stop gracefully after linking. Then run in background:
+docker run -d --name sammie-md --restart unless-stopped --env-file .env -v sammie-data:/app/data sammie-md
+```
+
+The Docker pairing command is interactive; use it instead of exposing the loopback page. Keep `DATA_DIR=/app/data` (or the default) in the container. Never mount the legacy Anita archive or session material. Use one process per session. Stop with Ctrl+C or `docker stop sammie-md`. If an unclean crash leaves `data/bot.lock`, **verify no bot process is running** before removing just that lock. To unlink, remove the linked device in WhatsApp, stop the bot, and move your local `data/auth.db` plus associated SQLite sidecars to a secure backup or remove them before pairing again. Never share auth data.
+
+## Validation and limitations
+
+- The npm package is pinned to `@whiskeysockets/baileys@7.3.1` and a resolved lockfile. See [Baileys documentation](https://baileys.wiki/).
+- Automated tests cover permissions, bot commands, mock socket events, pairing controller, real loopback pairing page authorization, local SQLite SDK initialization, IP/URL validation, and real FFmpeg image/sticker conversion.
+- A live WhatsApp session and real account pairing have **not** been tested here; the first pairing requires your own phone and approval. AI live providers and live group actions are also not verified against WhatsApp.
+- Anita's hidden remote command payload could not be reviewed. Feature parity is based on the accessible code/configuration categories, not a verified list of all original commands. This implementation intentionally excludes deleted/view-once recovery, covert monitoring, bulk unsolicited messaging, invasive contact scraping, arbitrary code or shell commands, and unlicensed media scraping. No automatic status viewing/reactions, automated NSFW classifier, or external social-platform downloader is implemented.
+
+Read the [legacy execution audit](docs/anita-loader-audit.md), [feature coverage](docs/feature-coverage.md), and [security notes](docs/security.md). The historical public ZIP on the previous default branch still needs separate credential revocation and privacy cleanup; deleting it at this branch's tip does not erase Git history.
+
+License: Apache-2.0 for the newly implemented project. Third-party libraries retain their own licenses.

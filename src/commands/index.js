@@ -1,0 +1,17 @@
+import { registerCore } from './core.js';
+import { registerGroup } from './group.js';
+import { registerFun } from './fun.js';
+import { registerMedia } from './media.js';
+import { registerAI } from './ai.js';
+
+export function createRegistry() {
+  const registry = new Map();
+  const canonical = [];
+  const add = ({ name, aliases = [], category, description, role = 'any', handler, enabled }) => {
+    const entry = Object.freeze({ name, aliases, category, description, role, handler, enabled });
+    for (const key of [name,...aliases]) { if (registry.has(key)) throw Error('Duplicate command: '+key); registry.set(key,entry); }
+    canonical.push(entry);
+  };
+  for (const register of [registerCore,registerGroup,registerFun,registerMedia,registerAI]) register(add);
+  return { registry, canonical };
+}

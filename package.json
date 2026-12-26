@@ -1,10 +1,19 @@
 {
   "name": "sammie-md",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
-  "description": "Original dependency-free command engine and offline development starter",
+  "description": "Sammie's independent modular WhatsApp bot",
   "type": "module",
-  "scripts": { "start": "node src/cli.js", "test": "node --test" },
-  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/main.js",
+    "pair": "node --env-file-if-exists=.env src/main.js --pair",
+    "pair:web": "node --env-file-if-exists=.env src/main.js --pair-web",
+    "demo": "node --env-file-if-exists=.env src/cli.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22.13.0" },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.3.1"
+  },
   "license": "Apache-2.0"
 }

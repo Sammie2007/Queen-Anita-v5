@@ -1,0 +1,87 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { spawnSync } from 'node:child_process';
+import { readConfig } from '../src/config.js';
+import { collect,detect,ffmpegConvert } from '../src/services/media.js';
+import { publicIPv4,validateDownload } from '../src/services/download.js';
+import { askAI } from '../src/services/ai.js';
+import { createPairing } from '../src/transport/pairing.js';
+import { startPairWeb } from '../src/transport/pair-web.js';
+import { wireSocket,createRecentMessages } from '../src/transport/whatsapp.js';
+import { EventEmitter } from 'node:events';
+
+test('stream bounds reject oversized media',async()=>{
+  assert.equal((await collect(Readable.from([Buffer.from('abc')]),3)).toString(),'abc');
+  await assert.rejects(()=>collect(Readable.from([Buffer.alloc(4)]),3),/size/);
+});
+test('file signatures restrict recognized formats',()=>{
+  assert.equal(detect(Buffer.from('%PDF-test')),'pdf');
+  assert.equal(detect(Buffer.from('<html>bad</html>')),undefined);
+});
+test('download URL blocks arbitrary hosts, credentials, HTTP and private ranges',()=>{
+  const allowed=['example.com'];assert.equal(validateDownload('https://example.com/a.png',allowed).hostname,'example.com');
+  for(const url of ['http://example.com/a','https://u:p@example.com/a','https://evil.example.com/a','https://127.0.0.1/','https://example.com:444/a']) assert.throws(()=>validateDownload(url,allowed));
+  for(const ip of ['127.0.0.1','10.1.1.1','169.254.169.254','172.20.3.2','192.168.1.1','100.64.0.1','203.0.113.1','::1'])assert.equal(publicIPv4(ip),false);
+  assert.equal(publicIPv4('8.8.8.8'),true);
+});
+test('AI only forwards explicit prompt to configured provider',async()=>{
+  const config=readConfig({AI_ENDPOINT:'https://example.com/chat',AI_API_KEY:'test-placeholder',AI_MODEL:'test-model'});
+  let request;
+  const result=await askAI(config,'instruction','explicit prompt',async(url,options)=>{request={url,options};return new Response(JSON.stringify({choices:[{message:{content:'mock answer'}}]}));});
+  assert.equal(result,'mock answer');
+  const body=JSON.parse(request.options.body);assert.equal(body.messages.length,2);assert.equal(body.messages[1].content,'explicit prompt');assert.equal(request.options.redirect,'error');
+});
+test('FFmpeg conversion produces actual local WebP and PNG, no network',async t=>{
+  if(spawnSync('ffmpeg',['-version'],{stdio:'ignore'}).status!==0)return t.skip('FFmpeg unavailable');
+  const gen=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color=c=red:s=32x32','-frames:v','1','-threads','1','-c:v','png','-f','image2pipe','pipe:1']);
+  assert.equal(gen.status,0,gen.stderr?.toString());const config=readConfig({});
+  const sticker=await ffmpegConvert(gen.stdout,'sticker',config);assert.equal(detect(sticker),'webp');
+  const png=await ffmpegConvert(sticker,'image',config);assert.equal(detect(png),'png');
+});
+test('pairing waits for QR readiness and clears code after linked',async()=>{
+  let requests=0,time=1800000000000;const sock={async requestPairingCode(phone){requests++;assert.equal(phone,'2348012345678');return 'ABCD1234';}};
+  const c=createPairing({sock,now:()=>time});
+  assert.equal((await c.request('2348012345678')).phase,'waiting');assert.equal(requests,0);
+  await c.update({qr:'unexposed'});assert.equal(c.status().code,'ABCD1234');assert.equal(requests,1);
+  await assert.rejects(()=>c.request('2348012345678'),/already active/);
+  await c.update({connection:'open'});assert.equal(c.status().phase,'linked');assert.equal(c.status().code,'');
+  await assert.rejects(()=>c.request('2348012345678'),/saved session/);
+});
+test('pairing expiration and retries do not reuse a saved code',async()=>{
+  let time=1800000000000;const c=createPairing({sock:{async requestPairingCode(){return 'ABCD1234';}},now:()=>time});
+  await c.update({qr:'ready'});await c.request('2348012345678');time+=120001;
+  assert.equal(c.status().code,'');assert.equal(c.status().phase,'waiting');
+});
+test('local pairing page protects API with secret token and origin',async()=>{
+  const controller={status:()=>({phase:'waiting',code:''}),request:async phone=>({phase:'requesting',accepted:phone==='2348012345678'})};
+  const server=await startPairWeb({controller,port:0});
+  try{
+    const token=server.url.split('#')[1],headers={authorization:'Bearer '+token};
+    let r=await fetch(server.origin+'/');assert.equal(r.status,200);assert.match(await r.text(),/Sammie-MD/);
+    r=await fetch(server.origin+'/api/status');assert.equal(r.status,401);
+    r=await fetch(server.origin+'/api/status',{headers});assert.equal(r.status,200);
+    r=await fetch(server.origin+'/api/pair',{method:'POST',headers:{...headers,'content-type':'application/json',origin:'https://evil.example'},body:'{"phone":"2348012345678"}'});assert.equal(r.status,403);
+    r=await fetch(server.origin+'/api/pair',{method:'POST',headers:{...headers,'content-type':'application/json',origin:server.origin},body:'{"phone":"2348012345678"}'});assert.equal(r.status,200);assert.equal((await r.json()).accepted,true);
+  }finally{await server.close();}
+});
+test('adapter ignores historical upserts, remembers outgoing retry content, invokes call rejection only on opt-in',async()=>{
+  const ev=new EventEmitter(),rejected=[],handled=[],recent=createRecentMessages();
+  const sock={ev,async rejectCall(...x){rejected.push(x);}};
+  wireSocket({sock,bot:{enqueue(s,m){handled.push(m);},participants(){}},pairing:{update(){}},config:{name:'Test',antiCall:true},saveCreds(){},recent});
+  const m={key:{remoteJid:'1234567@s.whatsapp.net',id:'a',fromMe:true},message:{conversation:'hello'}};
+  ev.emit('messages.upsert',{type:'append',messages:[m]});assert.equal(handled.length,0);assert.deepEqual(recent.get(m.key),m.message);
+  ev.emit('messages.upsert',{type:'notify',messages:[m]});assert.equal(handled.length,1);
+  ev.emit('call',[{id:'c',from:'1234567@s.whatsapp.net',status:'offer'}]);await new Promise(r=>setImmediate(r));assert.equal(rejected.length,1);
+});
+test('real FFmpeg converts synthetic audio and a short video with bounded outputs',async t=>{
+  if(spawnSync('ffmpeg',['-version'],{stdio:'ignore'}).status!==0)return t.skip('FFmpeg unavailable');
+  const config=readConfig({});
+  const tone=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','sine=frequency=440:duration=0.25','-c:a','pcm_s16le','-f','wav','pipe:1']);
+  assert.equal(tone.status,0);
+  const audio=await ffmpegConvert(tone.stdout,'audio',config);assert.equal(detect(audio),'mp3');
+  const voice=await ffmpegConvert(tone.stdout,'voice',config);assert.equal(detect(voice),'ogg');
+  const video=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color=c=blue:s=32x32:d=0.5','-c:v','libx264','-threads','1','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1']);
+  assert.equal(video.status,0,video.stderr?.toString());
+  const output=await ffmpegConvert(video.stdout,'compress',config);assert.equal(detect(output),'mp4');
+});

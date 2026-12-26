@@ -9,7 +9,11 @@ auth_state/
 data/
 database/
 *.sqlite*
+*.db
+*.db-*
 *.log
 *.vcf
 *.zip
 *creds*.json
+.DS_Store
+coverage/

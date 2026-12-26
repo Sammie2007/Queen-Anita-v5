@@ -1,0 +1,15 @@
+.git
+.github
+node_modules
+data
+database
+session
+auth
+.env
+.env.*
+!.env.example
+*.zip
+*.vcf
+*.db
+*.db-*
+*.log
