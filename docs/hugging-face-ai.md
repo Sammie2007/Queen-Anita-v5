@@ -4,7 +4,7 @@ The bot stays on Termux; only explicitly submitted AI command text is sent to th
 
 ## Deploy the Space
 
-1. Create a **private Gradio** Space under your own Hugging Face account. In Settings, verify that ZeroGPU is available at no charge to you. Free-account ZeroGPU hosting is eligibility- and quota-limited; do not select paid hardware. If you already have access to free CPU Basic, you can use that as a slower alternative (set Space variable SAMMIE_DEVICE=cpu).
+1. Create a **private Gradio** Space under your own Hugging Face account. In Settings, verify that ZeroGPU is available at no charge to you. Free-account ZeroGPU hosting is eligibility- and quota-limited; do not select paid hardware. Gemma 3 12B is the default; its 24.4 GB weights are downloaded on the cloud. If startup fails due to hardware or memory, set Space variable SAMMIE_MODEL=qwen and restart. If you already have access to free CPU Basic, you can use the smaller model as a slower alternative (set SAMMIE_DEVICE=cpu and SAMMIE_MODEL=qwen).
 2. Create a fine-grained **write** token restricted to this Space at https://huggingface.co/settings/tokens. Never post it in chat or commit it to Git.
 3. On Termux update the existing bot while on the security/clean-starter branch: `cd ~/Sammie-MD && git pull --ff-only`. Keep the paired session and .env.
 4. Clone the Space into a separate directory. For example:
@@ -32,10 +32,10 @@ Create a separate fine-grained **read** token for the private Space. If the acco
 AI_PROVIDER=gradio
 AI_ENDPOINT=https://jinwah-sammie-ai.hf.space/gradio_api/call/chat
 AI_API_KEY=YOUR_PRIVATE_READ_TOKEN
-AI_MODEL=Goekdeniz-Guelmez/Josiefied-Qwen2.5-1.5B-Instruct-abliterated-v1
+AI_MODEL=huihui-ai/gemma-3-12b-it-abliterated
 ```
 
-Use the exact HTTPS endpoint the Space shows if it differs. The supported paths are /gradio_api/call/chat and /call/chat. Keep .env private and never share its contents or the token in screenshots. Then:
+If using the smaller model, set AI_MODEL=Goekdeniz-Guelmez/Josiefied-Qwen2.5-1.5B-Instruct-abliterated-v1 instead; the Space selects the actual model. Use the exact HTTPS endpoint the Space shows if it differs. The supported paths are /gradio_api/call/chat and /call/chat. Keep .env private and never share its contents or the token in screenshots. Then:
 
 ```sh
 cd ~/Sammie-MD

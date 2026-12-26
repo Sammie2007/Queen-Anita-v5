@@ -8,20 +8,44 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 import spaces
 import torch
 import gradio as gr
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoProcessor, AutoTokenizer, Gemma3ForConditionalGeneration
 
-MODEL = "Goekdeniz-Guelmez/Josiefied-Qwen2.5-1.5B-Instruct-abliterated-v1"
-REVISION = "e449f792352df5c618a54be37fba5d429e214c55"
+MODELS = {
+    "gemma": (
+        "huihui-ai/gemma-3-12b-it-abliterated",
+        "33b9e7402b3d8b396afdd9a3cfcefe391bf7a696",
+        "Gemma 3 12B",
+    ),
+    "qwen": (
+        "Goekdeniz-Guelmez/Josiefied-Qwen2.5-1.5B-Instruct-abliterated-v1",
+        "e449f792352df5c618a54be37fba5d429e214c55",
+        "Qwen 2.5 1.5B",
+    ),
+}
 DEVICE = os.environ.get("SAMMIE_DEVICE", "cuda")
 if DEVICE not in ("cuda", "cpu"):
     raise RuntimeError("SAMMIE_DEVICE must be cuda or cpu")
+PROFILE = os.environ.get("SAMMIE_MODEL", "gemma" if DEVICE == "cuda" else "qwen")
+if PROFILE not in MODELS:
+    raise RuntimeError("SAMMIE_MODEL must be gemma or qwen")
+if DEVICE == "cpu" and PROFILE == "gemma":
+    raise RuntimeError("Gemma 12B needs GPU hardware. Select qwen for CPU Basic.")
+MODEL, REVISION, LABEL = MODELS[PROFILE]
 SYSTEM = "You are Sammie-AI, a helpful and concise assistant. Be accurate and honest."
 torch.set_num_threads(2)
-tokenizer = AutoTokenizer.from_pretrained(MODEL, revision=REVISION, trust_remote_code=False)
-model = AutoModelForCausalLM.from_pretrained(
-    MODEL, revision=REVISION, trust_remote_code=False, use_safetensors=True,
+load_options = dict(revision=REVISION, trust_remote_code=False)
+weight_options = dict(
+    **load_options, use_safetensors=True,
     dtype=torch.bfloat16 if DEVICE == "cuda" else torch.float32,
-).eval().to(DEVICE)
+)
+if PROFILE == "gemma":
+    processor = AutoProcessor.from_pretrained(MODEL, **load_options)
+    tokenizer = processor.tokenizer
+    model = Gemma3ForConditionalGeneration.from_pretrained(MODEL, **weight_options)
+else:
+    tokenizer = AutoTokenizer.from_pretrained(MODEL, **load_options)
+    model = AutoModelForCausalLM.from_pretrained(MODEL, **weight_options)
+model = model.eval().to(DEVICE)
 
 
 def generate(instruction: str, prompt: str) -> str:
@@ -29,12 +53,24 @@ def generate(instruction: str, prompt: str) -> str:
         raise gr.Error("Instruction must contain at most 1,000 characters.")
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 2000:
         raise gr.Error("Enter a prompt of 1–2,000 characters.")
-    conversation = [
-        {"role": "system", "content": SYSTEM + "\n" + instruction.strip()},
-        {"role": "user", "content": prompt.strip()},
-    ]
-    rendered = tokenizer.apply_chat_template(conversation, tokenize=False, add_generation_prompt=True)
-    inputs = tokenizer(rendered, return_tensors="pt", add_special_tokens=False)
+    system = SYSTEM + "\n" + instruction.strip()
+    if PROFILE == "gemma":
+        # The Gemma 3 chat template expects structured text content.
+        conversation = [
+            {"role": "system", "content": [{"type": "text", "text": system}]},
+            {"role": "user", "content": [{"type": "text", "text": prompt.strip()}]},
+        ]
+        inputs = processor.apply_chat_template(
+            conversation, tokenize=True, add_generation_prompt=True,
+            return_dict=True, return_tensors="pt",
+        )
+    else:
+        conversation = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": prompt.strip()},
+        ]
+        rendered = tokenizer.apply_chat_template(conversation, tokenize=False, add_generation_prompt=True)
+        inputs = tokenizer(rendered, return_tensors="pt", add_special_tokens=False)
     count = inputs["input_ids"].shape[-1]
     if count > 1536:
         raise gr.Error("Prompt is too long. Try a shorter message.")
@@ -52,10 +88,10 @@ def generate(instruction: str, prompt: str) -> str:
 
 # ZeroGPU documentation requires model placement at module level and GPU
 # execution inside a decorated callable. CPU mode is an explicit fallback.
-chat = spaces.GPU(duration=35)(generate) if DEVICE == "cuda" else generate
+chat = spaces.GPU(duration=45 if PROFILE == "gemma" else 35)(generate) if DEVICE == "cuda" else generate
 
 with gr.Blocks(title="Sammie-AI") as demo:
-    gr.Markdown("# Sammie-AI\nPrivate AI assistant for Sammie-MD. Please don't enter private or sensitive information.")
+    gr.Markdown(f"# Sammie-AI\n{LABEL} • Private text assistant for Sammie-MD. Please don't enter private or sensitive information.")
     instruction = gr.Textbox(label="Instruction", value="Answer helpfully and concisely.", max_lines=3)
     prompt = gr.Textbox(label="Message", placeholder="Ask Sammie-AI something", lines=4)
     submit = gr.Button("Send", variant="primary")
