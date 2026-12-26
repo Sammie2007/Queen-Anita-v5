@@ -77,7 +77,7 @@ Virtual coins and inventory have no monetary value. Games run locally.
 
 ## Branding
 
-Edit `.env` to set your bot's name, owner name, prefix and time zone. The local pairing page automatically uses your configured bot name and has its own editable design in `public/`. The menu is generated from the registered commands, not a hardcoded copy of Anita's menu.
+Edit `.env` to set your bot's name, owner name, command prefix (`BOT_PREFIX`) and time zone. If you used the older `PREFIX` setting, rename it to `BOT_PREFIX` to avoid a conflict with Termux's system variable. The local pairing page automatically uses your configured bot name and has its own editable design in `public/`. The menu is generated from the registered commands, not a hardcoded copy of Anita's menu.
 
 ## Run on a VPS or Docker
 

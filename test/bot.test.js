@@ -34,6 +34,13 @@ test('configuration validates phone numbers, names, prefix and media limit',()=>
   assert.throws(()=>readConfig({PREFIX:'abc'}));assert.throws(()=>readConfig({MAX_MEDIA_MB:'50'}));
   assert.throws(()=>readConfig({AI_ENDPOINT:'http://example.com'}));assert.throws(()=>readConfig({DOWNLOAD_HOSTS:'https://example.com'}));
 });
+test('command prefix ignores Termux installation PREFIX and honors BOT_PREFIX',()=>{
+  const PREFIX='/data/data/com.termux/files/usr';
+  assert.equal(readConfig({PREFIX}).prefix,'.');
+  assert.equal(readConfig({PREFIX,BOT_PREFIX:'!'}).prefix,'!');
+  assert.equal(readConfig({PREFIX:'#'}).prefix,'#');
+  assert.throws(()=>readConfig({PREFIX,BOT_PREFIX:'abc'}));
+});
 test('owner-only default denies visitors, permits linked account',async()=>{
   const f=fixture({BOT_MODE:'private'});
   assert.deepEqual(await f.send('.ping'),[]);

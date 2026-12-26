@@ -8,9 +8,11 @@ export function normalizePhone(value = '') {
 export function readConfig(env = process.env) {
   const name = String(env.BOT_NAME || 'Sammie-MD').trim();
   const ownerName = String(env.OWNER_NAME || 'Sammie').trim();
-  const prefix = String(env.PREFIX || '.');
+  // Termux and other tools use PREFIX for their installation directory.
+  const legacyPrefix = env.PREFIX && !path.isAbsolute(env.PREFIX) ? env.PREFIX : undefined;
+  const prefix = String(env.BOT_PREFIX || legacyPrefix || '.');
   if (!name || name.length > 60 || !ownerName || ownerName.length > 60) throw new Error('Names must contain 1–60 characters.');
-  if (!/^[^\s\w]{1,3}$/u.test(prefix)) throw new Error('PREFIX must be 1–3 non-alphanumeric, non-space characters.');
+  if (!/^[^\s\w]{1,3}$/u.test(prefix)) throw new Error('BOT_PREFIX must be 1–3 non-alphanumeric, non-space characters.');
   const ownerNumber = env.OWNER_NUMBER ? normalizePhone(env.OWNER_NUMBER) : '';
   const mode = env.BOT_MODE || 'private';
   if (!['private','public'].includes(mode)) throw new Error('BOT_MODE must be private or public.');
