@@ -5,6 +5,7 @@ const query=ctx=>ctx.args.trim().slice(0,120);
 export function registerSearch(add){
  const a=(name,description,handler,opts={})=>add({name,description,handler,category:'Search',...opts});
  const get=(ctx,url)=>ctx.withAI(()=>publicJson(url,ctx.fetcher));
+ const shortenHosts=new Set(['github.com','huggingface.co','en.wikipedia.org','www.wikipedia.org','www.npmjs.com','open-meteo.com','www.youtube.com','youtu.be']);
  const searchLinks={
    google:['Google','https://www.google.com/search?q='],
    ytsearch:['YouTube search','https://www.youtube.com/results?search_query='],
@@ -21,6 +22,15 @@ export function registerSearch(add){
   a(name,label+' link (no scraping)',ctx=>ctx.reply(/^[a-zA-Z0-9_-]{1,50}$/.test(ctx.args)?label+': '+base+encodeURIComponent(ctx.args):'Enter a public username.'));
  }
  a('robloxstalk','Find a public Roblox username using Roblox search',ctx=>ctx.reply(query(ctx)?'Roblox public user search:\nhttps://www.roblox.com/search/users?keyword='+encodeURIComponent(query(ctx)):'Enter a username.'));
+ a('shorturl','Shorten a confirmed public link from a trusted domain (is.gd)',async ctx=>{
+  if(ctx.group||!ctx.owner)return ctx.reply('Use this in an owner direct chat.');
+  const input=/^yes\s*\|\s*(https:\/\/[^\s]{1,500})$/u.exec(ctx.args)?.[1];
+  let u;try{u=new URL(input);}catch{return ctx.reply('Use shorturl yes | HTTPS link (public, no query or login details).');}
+  if(!shortenHosts.has(u.hostname)||u.protocol!=='https:'||u.username||u.password||u.port||u.search||u.hash)return ctx.reply('Only trusted public domains without query strings or credentials are supported.');
+  const out=await get(ctx,serviceUrl('https://is.gd/create.php',{format:'json',url:u.href}));
+  if(!/^https:\/\/is\.gd\/[A-Za-z0-9]+$/.test(out?.shorturl||''))return ctx.reply('Shortening service rejected the link.');
+  return ctx.reply('Public short link: '+out.shorturl+'\nOriginal: '+u.href);
+ },{role:'owner'});
  a('github','Public GitHub repository information',async ctx=>{
   if(!repoPattern.test(ctx.args))return ctx.reply('Use github owner/repository.');
   const x=await get(ctx,'https://api.github.com/repos/'+ctx.args);

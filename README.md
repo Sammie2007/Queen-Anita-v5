@@ -60,7 +60,7 @@ Notify members before enabling monitoring or automatic actions. The linked accou
 
 ## Commands and features
 
-The menu only lists commands allowed by the current permissions and configuration. Use `.menu tools` or another category for descriptions. See [expanded commands and provider setup](docs/command-expansion.md) for the newer commands, optional model routes, and exact limitations.
+The menu only lists commands allowed by the current permissions and configuration. Use `.menu tools` or another category for descriptions. See [media Space, status controls and Heretic](docs/media-and-heretic.md) and [expanded commands and provider setup](docs/command-expansion.md) for the newer commands, optional model routes, and exact limitations.
 
 | Category | Commands |
 | --- | --- |
@@ -83,7 +83,7 @@ New game examples: `.math medium`, `.rank`, `.register GameName` (opt into displ
 - For direct authorized images or PDFs only, set `DOWNLOAD_HOSTS` to exact trusted hostnames. Redirects, arbitrary/private-network hosts, archives and executables are blocked. Downloaded files are sent back without retaining them. This is not a social media scraper or a protected-content downloader.
 - AI is off by default. To use an OpenAI-compatible provider, set `AI_ENDPOINT` (the full HTTPS chat-completions endpoint of your chosen provider), `AI_API_KEY` and `AI_MODEL` in your local environment. Only explicit command text is sent — not chat history, sessions or contacts. Tell group users that their AI prompts go to the configured provider. Do not share private data with AI commands. To host your own private Gradio model Space, see [Sammie-AI setup](docs/hugging-face-ai.md).
 - Set `ANTI_CALL=true` to decline incoming direct call offers; `AUTO_READ=true` to mark incoming commands read; `AUTO_TYPING=true` for typing indicators. All are disabled by default. Group auto-react and auto-sticker are separately opt-in.
-- In your own chat, `.autoview on` enables automatic viewing of new ordinary statuses delivered while the bot runs; `.autoview off` disables it. WhatsApp's read-receipt privacy settings are respected. Status content is not downloaded, archived or reacted to.
+- In your own chat, `.autoview on` enables automatic viewing of new ordinary statuses delivered while the bot runs; `.autoview off` disables it. WhatsApp's read-receipt privacy settings are respected. Status content is not downloaded or archived. Separately enable limited status hearts with `.autostatusreact on` if desired.
 - Recognized, permitted owner and individually allowed group-member commands get a ✅ reaction on the original command message by default. Use `.autoreact off` to disable or `.autoreact on` to re-enable it; `.settings` shows both automation switches. They persist in your local data directory; no new pairing is needed on update.
 - Within your own self-chat, attach an ordinary image/video/audio file with a `.save` caption or reply to ordinary media with `.save` to get a copy as a file. Only save material you have permission to keep. View-once, deleted and disappearing messages are not saved.
 
@@ -110,7 +110,7 @@ The Docker pairing command is interactive and exits after the session is saved; 
 - The npm package is pinned to `@whiskeysockets/baileys@7.3.1` and a resolved lockfile. See [Baileys documentation](https://baileys.wiki/).
 - Automated tests cover permissions, bot commands, mock socket events, pairing controller, real loopback pairing page authorization, local SQLite SDK initialization, IP/URL validation, and real FFmpeg image/sticker conversion.
 - A live WhatsApp session and real account pairing have **not** been tested here; the first pairing requires your own phone and approval. AI live providers and live group actions are also not verified against WhatsApp.
-- Anita's hidden remote command payload could not be reviewed. Feature parity is based on the accessible code/configuration categories, not a verified list of all original commands. This implementation intentionally excludes deleted/view-once recovery, covert monitoring, bulk unsolicited messaging, invasive contact scraping, arbitrary code or shell commands, and unlicensed media scraping. Automatic status viewing is opt-in; no automatic status reactions, automated NSFW classifier, or external social-platform downloader is implemented.
+- Anita's hidden remote command payload could not be reviewed. Feature parity is based on the accessible code/configuration categories, not a verified list of all original commands. This implementation intentionally excludes deleted/view-once recovery, covert monitoring, bulk unsolicited messaging, invasive contact scraping, arbitrary code or shell commands, and unlicensed media scraping. Automatic status viewing is opt-in; no automated NSFW classifier, or external social-platform downloader is implemented.
 
 Read the [cloud deployment guide](docs/cloud-deployment.md), [legacy V5 execution audit](docs/anita-loader-audit.md), [V4 static audit and compatibility matrix](docs/anita-v4-audit.md), [feature coverage](docs/feature-coverage.md), and [security notes](docs/security.md). The historical public ZIP on the previous default branch still needs separate credential revocation and privacy cleanup; deleting it at this branch's tip does not erase Git history.
 

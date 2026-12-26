@@ -180,3 +180,33 @@ test('local optional tools use stdin/stdout without shell expansion and enforce 
  assert.deepEqual(result,input);
  await assert.rejects(()=>runLocal(process.execPath,['-e','process.stdout.write("123")'],Buffer.alloc(0),2),/too large/);
 });
+
+test('Media Space authenticates both requests, accepts inline PNG and rejects redirects or malformed job IDs',async()=>{
+ const {callMediaSpace,spaceImage}=await import('../src/services/gradio-media.js');
+ const cfg=readConfig({MEDIA_HF_TOKEN:'private-test-key'});
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==','base64');
+ const seen=[];
+ const result=await spaceImage(cfg.mediaSpace,'generate',['A flower'],cfg,async(url,opt)=>{
+  seen.push({url,opt});
+  if(seen.length===1)return Response.json({event_id:'test-id'});
+  return new Response('event: complete\ndata: '+JSON.stringify([png.toString('base64')])+'\n\n');
+ });
+ assert.deepEqual(result,png);
+ assert.deepEqual(JSON.parse(seen[0].opt.body),{data:['A flower']});
+ assert.equal(seen[1].url,'https://jinwah-sammie-media.hf.space/gradio_api/call/generate/test-id');
+ assert.ok(seen.every(x=>x.opt.redirect==='error'&&x.opt.headers.authorization==='Bearer private-test-key'));
+ await assert.rejects(()=>callMediaSpace(cfg.mediaSpace,'health',[],async()=>Response.json({event_id:'../../bad'})),/Invalid Media Space job ID/);
+ assert.throws(()=>readConfig({MEDIA_HF_TOKEN:'private',MEDIA_HF_ENDPOINT:'https://not-a-space.example/gradio_api/call'}));
+});
+test('local media effects produce actual motion MP4, bars overlay PNG and a corrected PCM WAV',async t=>{
+ if(spawnSync('ffmpeg',['-version'],{stdio:'ignore'}).status!==0)return t.skip('FFmpeg unavailable');
+ const {normalizeWave}=await import('../src/commands/media-cloud.js');
+ const config=readConfig({});
+ const picture=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color=c=blue:s=64x64','-frames:v','1','-threads','1','-c:v','png','-f','image2pipe','pipe:1']);
+ assert.equal(picture.status,0);
+ assert.equal(detect(await ffmpegConvert(picture.stdout,'jail',config)),'png');
+ assert.equal(detect(await ffmpegConvert(picture.stdout,'motion',config)),'mp4');
+ const tone=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','sine=frequency=440:duration=0.25','-c:a','pcm_s16le','-f','wav','pipe:1']);
+ const wav=normalizeWave(await ffmpegConvert(tone.stdout,'speechwav',config));
+ assert.equal(detect(wav),'wav');assert.equal(wav.readUInt32LE(4),wav.length-8);
+});

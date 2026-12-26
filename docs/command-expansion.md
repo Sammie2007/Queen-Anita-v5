@@ -1,5 +1,7 @@
 # Expanded Sammie-MD commands
 
+**Newer update:** [media Space and Heretic profiles](media-and-heretic.md) now adds real private media APIs and several SDK-supported status/article tools. Its coverage section supersedes the older gaps below.
+
 This expansion is independently implemented from the user-supplied list of command names, not an import of any obfuscated Anita payload or API credentials. The live menu counts actual registered handlers separately from those available to your account. Aliases are not fake additional features. Start with `.menu`, `.menu tools`, `.menu fun`, `.menu search`, `.menu owner`, or `.providers`.
 
 ## Ready without API keys

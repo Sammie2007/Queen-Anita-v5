@@ -14,6 +14,7 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
   const messageIds=boundedCache(3000,10*60*1000), groupCache=boundedCache(200,30000), warned=boundedCache(2000,30000);
   const awayNotified=boundedCache(1500,60000);
   const viewedStatuses=boundedCache(2000,24*60*60*1000), statusLimit=new WindowCounter({windowMs:60000,maxKeys:1});
+  const statusReactLimit=new WindowCounter({windowMs:3600000,maxKeys:1}),reactedSenders=boundedCache(500,6*3600000);
   const commandsLimit=new WindowCounter({windowMs:10000}), spam=new WindowCounter({windowMs:10000}), totalLimit=new WindowCounter({windowMs:10000});
   const withMedia=boundedTask(2),withAI=boundedTask(2);
   const queues=new Map();
@@ -21,8 +22,9 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
   const mode=()=>store.read(s=>s.mode)||config.mode;
   const ownIdsOf=sock=>identities(sock.user?.id,sock.user?.lid,sock.user?.phoneNumber);
   async function viewStatus(sock,m){
-    // Only live, ordinary statuses already delivered to the linked account; no fetch, download or reply.
-    if(!accountPrefs(store,config).autoViewStatus)return;
+    // Only live ordinary statuses delivered to the linked account; no content download or archive.
+    const prefs=accountPrefs(store,config);
+    if(!prefs.autoViewStatus&&!prefs.autoStatusReact)return;
     const key=m.key, t=Number(m.messageTimestamp?.toString?.()), timestamp=t*1000;
     if(key.fromMe!==false||!isUser(key.participant)||matches(identities(key.participant,key.participantAlt),ownIdsOf(sock)))return;
     if(typeof key.id!=='string'||!key.id||key.id.length>160||!Number.isFinite(t)||timestamp<started-120000||timestamp>now()+120000||timestamp<now()-24*60*60*1000)return;
@@ -34,7 +36,13 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
     if(viewedStatuses.get(dedup,now()))return;
     if(statusLimit.hit('status',now())>60)return;
     viewedStatuses.set(dedup,true,now());
-    try{await sock.readMessages([{remoteJid:'status@broadcast',participant:key.participant,id:key.id,fromMe:false}]);}catch{onError('status-view');}
+    const statusKey={remoteJid:'status@broadcast',participant:key.participant,id:key.id,fromMe:false};
+    if(prefs.autoViewStatus)try{await sock.readMessages([statusKey]);}catch{onError('status-view');}
+    const senderKey=store.key('status-react',key.participant);
+    if(prefs.autoStatusReact&&!reactedSenders.get(senderKey,now())&&statusReactLimit.hit('status-react',now())<=10){
+      reactedSenders.set(senderKey,true,now());
+      try{await sock.sendMessage('status@broadcast',{react:{text:'❤️',key:statusKey}},{statusJidList:[key.participant]});}catch{onError('status-react');}
+    }
   }
   async function groupMeta(sock,chat,force=false){
     if(!force){const cached=groupCache.get(chat,now());if(cached)return cached;}
@@ -80,7 +88,7 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
     const granted=group&&store.hasGroupAccess(chat,who.ids);
     // Explicit group pauses take priority over individual grants. Real group admins
     // may always use the group switch, but cannot grant owner-only permissions.
-    const groupControl=group&&cmd==='group'&&(admin||who.owner||granted||publicMode);
+    const groupControl=group&&entry?.name==='group'&&(admin||who.owner||granted||publicMode);
     if(group&&cmd&&!groupControl&&(prefs.commandsPaused||!(who.owner||granted||publicMode&&prefs.enabled)))return;
     const send=async content=>{
       if(content.text?.startsWith(current.prefix))content={...content,text:'↳ '+content.text};
@@ -99,7 +107,7 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
         return collect(await sock.downloadContentFromMessage(media.message,media.kind),config.maxMedia);
       }};
     if(current.autoRead&&!key.fromMe&&cmd)try{await sock.readMessages([key]);}catch{}
-    if(group&&prefs.enabled&&!prefs.commandsPaused&&publicMode&&!key.fromMe&&cmd!=='group'){
+    if(group&&prefs.enabled&&!prefs.commandsPaused&&publicMode&&!key.fromMe&&entry?.name!=='group'){
       const count=spam.hit(chat+':'+who.id,ctx.now), why=violation(ctx,prefs,count);
       if(why){
         if(botAdmin)try{await sock.sendMessage(chat,{delete:key});}catch{}

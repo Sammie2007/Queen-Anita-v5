@@ -20,7 +20,7 @@ export function registerGroup(add) {
     if(ctx.args==='status')return ctx.reply('Group bot: '+(prefs.commandsPaused?'paused':prefs.enabled?'enabled':'owner/allowed commands only')+'\nGroup automation: '+(prefs.enabled&&!prefs.commandsPaused?'enabled':'off'));
     await ctx.store.setGroup(ctx.chat,{enabled:ctx.args==='on',commandsPaused:ctx.args==='off'});
     return ctx.reply(ctx.args==='on'?'Group bot enabled. Moderation features are individually opt-in.':'Group bot paused; commands and automation stop until a group admin enables it.');
-  });
+  },{aliases:['setgc']});
   a('join','Join one group by invitation in your self-chat',async ctx=>{
     if(ctx.group||!matches([normalizeJid(ctx.chat)],ctx.ownIds))return ctx.reply('Use this owner-only command in your own self-chat.');
     const invite=/^https:\/\/chat\.whatsapp\.com\/([A-Za-z0-9]{22})$/.exec(ctx.args);
@@ -67,7 +67,7 @@ export function registerGroup(add) {
   a('moderation','Show configured group controls',ctx=>{
     const s=ctx.store.group(ctx.chat);
     return ctx.reply(['Group bot: '+(s.enabled?'ON':'OFF'),...Object.entries(features).map(([label,key])=>label+': '+(s[key]?'ON':'OFF'))].join('\n'));
-  });
+  },{aliases:['gcsetting']});
   a('setrules','Save group rules',async ctx=>{
     if(!ctx.args||ctx.args.length>1500)return ctx.reply('Enter rules of 1–1500 characters.');
     await ctx.store.setGroup(ctx.chat,{rules:ctx.args});return ctx.reply('Group rules saved.');

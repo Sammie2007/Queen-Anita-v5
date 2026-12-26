@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { mediaSpaceConfig } from './services/gradio-media.js';
 import {readRoutes,textModels,imageModels} from './services/providers.js';
 const flag = v => String(v || '').toLowerCase() === 'true';
 export function normalizePhone(value = '') {
@@ -38,8 +39,9 @@ export function readConfig(env = process.env) {
   return Object.freeze({ name, ownerName, prefix, ownerNumber, mode, timeZone,
     dataDir: path.resolve(env.DATA_DIR || './data'), pairPort, aiProvider, aiEndpoint: aiEndpoint?.href,
     aiKey: env.AI_API_KEY || '', aiModel: env.AI_MODEL || '', downloadHosts,
+    mediaSpace:mediaSpaceConfig(env),
     aiRoutes:readRoutes(env,'AI_ROUTES_JSON',[...textModels,'vision']),imageRoutes:readRoutes(env,'IMAGE_ROUTES_JSON',['text2img',...imageModels]),
     antiCall: flag(env.ANTI_CALL), autoRead: flag(env.AUTO_READ), autoTyping: flag(env.AUTO_TYPING),
-    autoViewStatus: flag(env.AUTO_VIEW_STATUS), commandReact: env.COMMAND_REACT===undefined || flag(env.COMMAND_REACT),
+    autoViewStatus: flag(env.AUTO_VIEW_STATUS), autoStatusReact:flag(env.AUTO_STATUS_REACT), commandReact: env.COMMAND_REACT===undefined || flag(env.COMMAND_REACT),
     ffmpeg: env.FFMPEG || 'ffmpeg', maxMedia: mediaMb * 1024 * 1024 });
 }

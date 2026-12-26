@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import { collect } from './media.js';
-const hosts=new Set(['geocoding-api.open-meteo.com','api.open-meteo.com','api.github.com','registry.npmjs.org','en.wikipedia.org','api.dictionaryapi.dev','api.jikan.moe','hn.algolia.com']);
+const hosts=new Set(['geocoding-api.open-meteo.com','api.open-meteo.com','api.github.com','registry.npmjs.org','en.wikipedia.org','api.dictionaryapi.dev','api.jikan.moe','hn.algolia.com','is.gd']);
 export async function publicJson(url,fetcher=fetch){
  const u=new URL(url);
  if(u.protocol!=='https:'||!hosts.has(u.hostname)||u.username||u.password||u.port||u.hash)throw Error('Unsupported public data service.');

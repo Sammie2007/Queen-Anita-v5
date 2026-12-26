@@ -6,6 +6,7 @@ export function registerAI(add){
     return ctx.reply(await ctx.withAI(()=>askAI(ctx.config,instruction,ctx.args,ctx.fetcher)));
   },...opts});
   a('ai','Ask the configured AI assistant','You are a concise and helpful assistant. Do not claim access to private WhatsApp data.');
+  a('strict','Direct, evidence-focused Sammie-AI mode (prompt profile)','Answer directly. Prioritize accuracy over agreement; correct false premises, distinguish verified facts from guesses, state uncertainty plainly, never fabricate sources, and avoid unnecessary flattery. Give a concise useful answer.');
   a('translate','Translate: language | text','Translate the supplied text into the requested language. Return the translation only.');
   a('summarize','Summarize provided text','Summarize only the user-provided text concisely.');
   a('rewrite','Polish provided text','Rewrite the supplied text for clarity, preserving facts and intent.');

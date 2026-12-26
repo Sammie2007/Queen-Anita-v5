@@ -72,6 +72,7 @@ export function registerCore(add) {
   },{role:'owner',category:'Owner'});
   for(const [name,key,label,description] of [
     ['autoview','autoViewStatus','Automatic status viewing','Turn new status viewing on or off'],
+    ['autostatusreact','autoStatusReact','Automatic status reactions (limited to ten per hour)','Turn automatic hearts on new statuses on/off'],
     ['autoreact','commandReact','Owner and allowed-member command reactions','Turn command acknowledgments on or off']
   ]){
     a(name,description,async ctx=>{
@@ -85,6 +86,6 @@ export function registerCore(add) {
   }
   a('settings','Show non-secret settings',ctx=>{
     const prefs=accountPrefs(ctx.store,ctx.config);
-    return ctx.reply('Name: '+ctx.config.name+'\nPrefix: '+ctx.config.prefix+'\nMode: '+(ctx.store.read(s=>s.mode)||ctx.config.mode)+'\nAI: '+(ctx.config.aiKey&&ctx.config.aiModel&&ctx.config.aiEndpoint?'configured':'off')+'\nAuto-read: '+prefs.autoRead+'\nAuto-typing: '+prefs.autoTyping+'\nAuto-view status: '+(prefs.autoViewStatus?'on':'off')+'\nOwner/allowed-member command reactions: '+(prefs.commandReact?'on':'off'));
+    return ctx.reply('Name: '+ctx.config.name+'\nPrefix: '+ctx.config.prefix+'\nMode: '+(ctx.store.read(s=>s.mode)||ctx.config.mode)+'\nAI: '+(ctx.config.aiKey&&ctx.config.aiModel&&ctx.config.aiEndpoint?'configured':'off')+'\nAuto-read: '+prefs.autoRead+'\nAuto-typing: '+prefs.autoTyping+'\nAuto-view status: '+(prefs.autoViewStatus?'on':'off')+'\nAutomatic status reactions: '+(prefs.autoStatusReact?'on':'off')+'\nOwner/allowed-member command reactions: '+(prefs.commandReact?'on':'off'));
   },{role:'owner',category:'Owner',aliases:['botsettings']});
 }

@@ -10,6 +10,7 @@ export function accountPrefs(store,config){
     autoRead: typeof saved.autoRead==='boolean'?saved.autoRead:config.autoRead===true,
     autoTyping: typeof saved.autoTyping==='boolean'?saved.autoTyping:config.autoTyping===true,
     antiCall: typeof saved.antiCall==='boolean'?saved.antiCall:config.antiCall===true,
+    autoStatusReact: typeof saved.autoStatusReact==='boolean'?saved.autoStatusReact:config.autoStatusReact===true,
     autoViewStatus: typeof saved.autoViewStatus==='boolean'?saved.autoViewStatus:config.autoViewStatus===true,
     commandReact: typeof saved.commandReact==='boolean'?saved.commandReact:config.commandReact!==false
   };

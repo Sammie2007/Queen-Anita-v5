@@ -378,13 +378,13 @@ test('persistent state writes atomically, hashes keys, and preserves data',async
     const store=await openStore(dir);
     await store.update(s=>{delete s.automation;});
     const previous=await openStore(dir);
-    assert.deepEqual(accountPrefs(previous,readConfig({})),{autoRead:false,autoTyping:false,antiCall:false,autoViewStatus:false,commandReact:true});
-    await store.update(s=>{s.automation={autoRead:false,autoTyping:false,antiCall:false,autoViewStatus:true,commandReact:false};});
+    assert.deepEqual(accountPrefs(previous,readConfig({})),{autoRead:false,autoTyping:false,antiCall:false,autoStatusReact:false,autoViewStatus:false,commandReact:true});
+    await store.update(s=>{s.automation={autoRead:false,autoTyping:false,antiCall:false,autoStatusReact:false,autoViewStatus:true,commandReact:false};});
     await Promise.all([store.player(guest,p=>p.coins+=10),store.player(guest,p=>p.coins+=15)]);
     await store.setGroup(group,{enabled:true});
     const restored=await openStore(dir);
     assert.equal(restored.group(group).enabled,true);
-    assert.deepEqual(accountPrefs(restored,readConfig({})),{autoRead:false,autoTyping:false,antiCall:false,autoViewStatus:true,commandReact:false});
+    assert.deepEqual(accountPrefs(restored,readConfig({})),{autoRead:false,autoTyping:false,antiCall:false,autoStatusReact:false,autoViewStatus:true,commandReact:false});
     assert.equal((await restored.player(guest,p=>p)).coins,25);
     assert.ok(!JSON.stringify(restored.read(s=>s)).includes(guest));assert.equal((await stat(path.join(dir,'state.json'))).mode&0o777,0o600);
     await restored.forget(guest,group);assert.equal((await restored.player(guest,p=>p)).coins,0);
@@ -480,4 +480,59 @@ test('optional image generation sends model prompt and returns bounded inline im
  assert.equal(JSON.parse(requests[0].opts.body).prompt,'A garden');
  assert.equal(requests[0].opts.redirect,'error');
  assert.equal(requests.length,1);
+});
+
+test('media service routes use the configured private Space; strict mode preserves existing AI',async()=>{
+ const requests=[];
+ const f=fixture({MEDIA_HF_TOKEN:'private-media-key',AI_ENDPOINT:'https://example.org/chat',AI_MODEL:'gemma',AI_API_KEY:'private-ai-key'},{fetcher:async(url,opt)=>{
+  requests.push({url,opt});
+  if(url.includes('example.org'))return Response.json({choices:[{message:{content:'Direct answer'}}]});
+  if(opt.method==='POST')return Response.json({event_id:'good-job'});
+  return new Response('event: complete\ndata: ["service ready"]\n\n');
+ }});
+ assert.match(reply(await f.send('.mediahealth')),/permission/);
+ assert.equal(reply(await f.send('.mediahealth',{from:self,chat:self,fromMe:true})),'service ready');
+ assert.match(reply(await f.send('.providers')),/text2img.*dreamshaper/);
+ assert.equal(reply(await f.send('.strict Is two plus two five?')),'Direct answer');
+ assert.match(JSON.parse(requests.at(-1).opt.body).messages[0].content,/accuracy over agreement/);
+ assert.equal(requests[0].opt.headers.authorization,'Bearer private-media-key');
+ assert.equal(requests.at(-1).opt.headers.authorization,'Bearer private-ai-key');
+});
+test('new status reactions are opt-in and target only a fresh status author, with sender cooldown',async()=>{
+ const f=fixture({BOT_MODE:'private'});
+ const o={from:self,chat:self,fromMe:true};
+ const calls=[];f.sock.sendMessage=async(chat,content,options)=>{calls.push({chat,content,options});return {key:{id:'bot-'+calls.length}};};
+ const status=(id)=>({key:{remoteJid:'status@broadcast',id,participant:guest,fromMe:false},message:{conversation:'hello'},messageTimestamp:1800000000});
+ await f.bot.enqueue(f.sock,status('off'));assert.equal(calls.length,0);
+ await f.send('.autostatusreact on',o);
+ await f.bot.enqueue(f.sock,status('fresh'));await f.bot.enqueue(f.sock,status('second'));
+ const reactions=calls.filter(x=>x.chat==='status@broadcast');
+ assert.equal(reactions.length,1);assert.equal(reactions[0].content.react.key.participant,guest);
+ assert.deepEqual(reactions[0].options.statusJidList,[guest]);
+});
+test('group and channel posting requires confirmation and verified administration',async()=>{
+ const f=fixture();
+ const g={from:self,chat:group,fromMe:true},o={from:self,chat:self,fromMe:true};
+ const sent=[];f.sock.sendMessage=async(chat,content,opts)=>{sent.push({chat,content,opts});return {key:{id:'b'+sent.length}};};
+ await f.send('.gcstatus yes | event',g);assert.equal(sent.filter(x=>x.opts?.groupStatus).length,0);
+ await f.send('.setgc on',g);
+ await f.send('.gcstatus event',g);assert.equal(sent.filter(x=>x.opts?.groupStatus).length,0);
+ await f.send('.gcstatus yes | event',g);assert.equal(sent.filter(x=>x.opts?.groupStatus).length,1);
+ const ch='123456789012345@newsletter';
+ f.sock.newsletterMetadata=async()=>({id:ch,viewer_metadata:{role:'SUBSCRIBER'}});
+ await f.send('.setchannel '+ch,o);assert.equal(f.store.read(s=>s.channel),undefined);
+ f.sock.newsletterMetadata=async()=>({id:ch,viewer_metadata:{role:'ADMIN'}});
+ await f.send('.setchannel '+ch,o);assert.equal(f.store.read(s=>s.channel),ch);
+ await f.send('.postch yes | test',o);assert.equal(sent.filter(x=>x.chat===ch).length,1);
+ f.sock.newsletterMetadata=async()=>({id:ch,viewer_metadata:{role:'SUBSCRIBER'}});
+ await f.send('.postch yes | blocked',o);assert.equal(sent.filter(x=>x.chat===ch).length,1);
+});
+test('shorturl is a confirmed owner-only public link service with exact allowed host and bounded response',async()=>{
+ const seen=[];const f=fixture({},{fetcher:async(url,opts)=>{seen.push({url,opts});return Response.json({shorturl:'https://is.gd/test123'});}});
+ const o={from:self,chat:self,fromMe:true};
+ assert.match(reply(await f.send('.shorturl yes | https://github.com/example/project')),/permission/);
+ assert.match(reply(await f.send('.shorturl yes | https://github.com.evil.example/foo',o)),/trusted public/);
+ assert.match(reply(await f.send('.shorturl yes | https://github.com/example/project?token=secret',o)),/trusted public/);
+ assert.match(reply(await f.send('.shorturl yes | https://github.com/example/project',o)),/is.gd\/test123/);
+ assert.equal(seen.length,1);
 });

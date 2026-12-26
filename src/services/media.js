@@ -43,6 +43,10 @@ export function ffmpegConvert(input, kind, config) {
     image:['-frames:v','1','-vf','scale=1280:1280:force_original_aspect_ratio=decrease','-c:v','png','-f','image2pipe'],
     audio:['-t','120','-vn','-c:a','libmp3lame','-b:a','96k','-f','mp3'],
     voice:['-t','120','-vn','-c:a','libopus','-b:a','32k','-f','ogg'],
+    speechwav:['-t','30','-vn','-ac','1','-ar','16000','-c:a','pcm_s16le','-f','wav'],
+    cloudimage:['-frames:v','1','-vf','scale=1024:1024:force_original_aspect_ratio=decrease','-c:v','png','-f','image2pipe'],
+    motion:['-frames:v','72','-vf',"scale=720:720:force_original_aspect_ratio=decrease,pad=720:720:(ow-iw)/2:(oh-ih)/2:color=black,zoompan=z='min(zoom+0.0015,1.12)':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=72:s=512x512:fps=24,format=yuv420p",'-an','-c:v','libx264','-preset','veryfast','-movflags','frag_keyframe+empty_moov','-f','mp4'],
+    jail:['-frames:v','1','-vf','scale=1024:1024:force_original_aspect_ratio=decrease,drawbox=x=iw/6:y=0:w=iw/30:h=ih:color=black@0.8:t=fill,drawbox=x=iw/3:y=0:w=iw/30:h=ih:color=black@0.8:t=fill,drawbox=x=iw/2:y=0:w=iw/30:h=ih:color=black@0.8:t=fill,drawbox=x=2*iw/3:y=0:w=iw/30:h=ih:color=black@0.8:t=fill,drawbox=x=5*iw/6:y=0:w=iw/30:h=ih:color=black@0.8:t=fill','-c:v','png','-f','image2pipe'],
     hdvideo:['-t','20','-vf',"scale=w='min(iw*2,1280)':h='min(ih*2,1280)':force_original_aspect_ratio=decrease:force_divisible_by=2,unsharp=5:5:0.45",'-c:v','libx264','-preset','veryfast','-crf','24','-c:a','aac','-b:a','96k','-movflags','frag_keyframe+empty_moov','-f','mp4'],
     compress:['-t','30','-vf','scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2','-c:v','libx264','-preset','veryfast','-crf','30','-c:a','aac','-b:a','64k','-movflags','frag_keyframe+empty_moov','-f','mp4'],
     tovideo:['-t','8','-vf','scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2,tpad=stop_mode=clone:stop_duration=2,fps=15','-an','-c:v','libx264','-pix_fmt','yuv420p','-preset','veryfast','-movflags','frag_keyframe+empty_moov','-f','mp4']
