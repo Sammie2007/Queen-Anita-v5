@@ -3,10 +3,14 @@ import { randomBytes,timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { collect } from '../services/media.js';
 
-export async function startPairWeb({controller,port=8765,onReady=()=>{}}){
+const escapeHtml=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+export async function startPairWeb({controller,port=8765,onReady=()=>{},brandName='Sammie-MD'}){
+  const safeName=escapeHtml(brandName), safeInitial=escapeHtml(Array.from(brandName.trim())[0]?.toUpperCase()||'S');
   const token=randomBytes(32).toString('hex');
   const assets=await Promise.all([['/','pair.html','text/html; charset=utf-8'],['/pair.css','pair.css','text/css; charset=utf-8'],['/pair.js','pair.js','text/javascript; charset=utf-8']].map(async ([route,name,type])=>[route,{body:await readFile(new URL('../../public/'+name,import.meta.url)),type}]));
   const files=new Map(assets);
+  const page=files.get('/');
+  page.body=Buffer.from(page.body.toString('utf8').replaceAll('__BOT_NAME__',()=>safeName).replaceAll('__BOT_INITIAL__',()=>safeInitial));
   const auth=header=>{
     const s=typeof header==='string'?header:'';
     const a=Buffer.from(s),b=Buffer.from('Bearer '+token);

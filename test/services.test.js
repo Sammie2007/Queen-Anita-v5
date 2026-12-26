@@ -85,3 +85,12 @@ test('real FFmpeg converts synthetic audio and a short video with bounded output
   assert.equal(video.status,0,video.stderr?.toString());
   const output=await ffmpegConvert(video.stdout,'compress',config);assert.equal(detect(output),'mp4');
 });
+test('pairing page uses safe configured branding instead of fixed Anita/Sammie text',async()=>{
+  const server=await startPairWeb({controller:{status:()=>({phase:'waiting'})},port:0,brandName:'My <Bot> & Co'});
+  try{
+    const page=await (await fetch(server.origin+'/')).text();
+    assert.match(page,/My &lt;Bot&gt; &amp; Co/);
+    assert.doesNotMatch(page,/My <Bot>/);
+    assert.doesNotMatch(page,/__BOT_NAME__/);
+  }finally{await server.close();}
+});

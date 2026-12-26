@@ -77,7 +77,7 @@ Virtual coins and inventory have no monetary value. Games run locally.
 
 ## Branding
 
-Edit `.env` to set your bot's name, owner name, prefix and time zone. Sammie-MD's local pairing UI has its own source in `public/`. The menu is generated from the registered commands, not a hardcoded copy of Anita's menu.
+Edit `.env` to set your bot's name, owner name, prefix and time zone. The local pairing page automatically uses your configured bot name and has its own editable design in `public/`. The menu is generated from the registered commands, not a hardcoded copy of Anita's menu.
 
 ## Run on a VPS or Docker
 
@@ -86,12 +86,12 @@ Install locally on a Linux VPS and keep Node and the bot running with your own s
 ```sh
 docker build -t sammie-md .
 docker volume create sammie-data
-docker run --rm -it --env-file .env -v sammie-data:/app/data sammie-md npm run pair
-# Stop gracefully after linking. Then run in background:
+docker run --rm -it --env-file .env -v sammie-data:/app/data sammie-md npm run pair:once
+# Once the private pairing process exits, run in background:
 docker run -d --name sammie-md --restart unless-stopped --env-file .env -v sammie-data:/app/data sammie-md
 ```
 
-The Docker pairing command is interactive; use it instead of exposing the loopback page. Keep `DATA_DIR=/app/data` (or the default) in the container. Never mount the legacy Anita archive or session material. Use one process per session. Stop with Ctrl+C or `docker stop sammie-md`. If an unclean crash leaves `data/bot.lock`, **verify no bot process is running** before removing just that lock. To unlink, remove the linked device in WhatsApp, stop the bot, and move your local `data/auth.db` plus associated SQLite sidecars to a secure backup or remove them before pairing again. Never share auth data.
+The Docker pairing command is interactive and exits after the session is saved; use it instead of exposing the loopback page. The container default command runs a private cloud supervisor that waits for a linked session without exposing an HTTP port. For managed hosting and authenticated terminal pairing, see [cloud deployment](docs/cloud-deployment.md). Keep `DATA_DIR=/app/data` (or the default) in the container. Never mount the legacy Anita archive or session material. Use one process per session. Stop with Ctrl+C or `docker stop sammie-md`. If an unclean crash leaves `data/bot.lock`, **verify no bot process is running** before removing just that lock. To unlink, remove the linked device in WhatsApp, stop the bot, and move your local `data/auth.db` plus associated SQLite sidecars to a secure backup or remove them before pairing again. Never share auth data.
 
 ## Validation and limitations
 
@@ -100,6 +100,6 @@ The Docker pairing command is interactive; use it instead of exposing the loopba
 - A live WhatsApp session and real account pairing have **not** been tested here; the first pairing requires your own phone and approval. AI live providers and live group actions are also not verified against WhatsApp.
 - Anita's hidden remote command payload could not be reviewed. Feature parity is based on the accessible code/configuration categories, not a verified list of all original commands. This implementation intentionally excludes deleted/view-once recovery, covert monitoring, bulk unsolicited messaging, invasive contact scraping, arbitrary code or shell commands, and unlicensed media scraping. No automatic status viewing/reactions, automated NSFW classifier, or external social-platform downloader is implemented.
 
-Read the [legacy execution audit](docs/anita-loader-audit.md), [feature coverage](docs/feature-coverage.md), and [security notes](docs/security.md). The historical public ZIP on the previous default branch still needs separate credential revocation and privacy cleanup; deleting it at this branch's tip does not erase Git history.
+Read the [cloud deployment guide](docs/cloud-deployment.md), [legacy execution audit](docs/anita-loader-audit.md), [feature coverage](docs/feature-coverage.md), and [security notes](docs/security.md). The historical public ZIP on the previous default branch still needs separate credential revocation and privacy cleanup; deleting it at this branch's tip does not erase Git history.
 
 License: Apache-2.0 for the newly implemented project. Third-party libraries retain their own licenses.
