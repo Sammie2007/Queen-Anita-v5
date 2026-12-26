@@ -1,9 +1,9 @@
 import { readConfig } from './config.js';
-import { memoryStore } from './store.js';
+import { memoryStore, accountPrefs } from './store.js';
 import { createRegistry } from './commands/index.js';
 import { allowed } from './commands/core.js';
 import { identify, isGroup, isUser, identities, findParticipant, isAdmin, participantIds, matches } from './identity.js';
-import { parseMessage } from './transport/message.js';
+import { parseMessage, normalContent } from './transport/message.js';
 import { boundedTask, boundedCache, WindowCounter } from './services/limits.js';
 import { violation } from './services/moderation.js';
 import { collect, ffmpegConvert } from './services/media.js';
@@ -13,12 +13,29 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
   const games={quiz:new Map(),ttt:new Map()};
   const messageIds=boundedCache(3000,10*60*1000), groupCache=boundedCache(200,30000), warned=boundedCache(2000,30000);
   const awayNotified=boundedCache(1500,60000);
+  const viewedStatuses=boundedCache(2000,24*60*60*1000), statusLimit=new WindowCounter({windowMs:60000,maxKeys:1});
   const commandsLimit=new WindowCounter({windowMs:10000}), spam=new WindowCounter({windowMs:10000}), totalLimit=new WindowCounter({windowMs:10000});
   const withMedia=boundedTask(2),withAI=boundedTask(2);
   const queues=new Map();
   let active=0;
   const mode=()=>store.read(s=>s.mode)||config.mode;
   const ownIdsOf=sock=>identities(sock.user?.id,sock.user?.lid,sock.user?.phoneNumber);
+  async function viewStatus(sock,m){
+    // Only live, ordinary statuses already delivered to the linked account; no fetch, download or reply.
+    if(!accountPrefs(store,config).autoViewStatus)return;
+    const key=m.key, t=Number(m.messageTimestamp?.toString?.()), timestamp=t*1000;
+    if(key.fromMe!==false||!isUser(key.participant)||matches(identities(key.participant,key.participantAlt),ownIdsOf(sock)))return;
+    if(typeof key.id!=='string'||!key.id||key.id.length>160||!Number.isFinite(t)||timestamp<started-120000||timestamp>now()+120000||timestamp<now()-24*60*60*1000)return;
+    const content=normalContent(m.message);
+    if(!content||m.message.ephemeralMessage)return;
+    const statusMedia=content.imageMessage||content.videoMessage||content.audioMessage;
+    if(statusMedia?.viewOnce||!statusMedia&&typeof content.conversation!=='string'&&typeof content.extendedTextMessage?.text!=='string')return;
+    const dedup=key.participant+':'+key.id;
+    if(viewedStatuses.get(dedup,now()))return;
+    if(statusLimit.hit('status',now())>60)return;
+    viewedStatuses.set(dedup,true,now());
+    try{await sock.readMessages([{remoteJid:'status@broadcast',participant:key.participant,id:key.id,fromMe:false}]);}catch{onError('status-view');}
+  }
   async function groupMeta(sock,chat,force=false){
     if(!force){const cached=groupCache.get(chat,now());if(cached)return cached;}
     try {const meta=await sock.groupMetadata(chat);if(!Array.isArray(meta?.participants))return null;groupCache.set(chat,meta,now());return meta;}
@@ -26,6 +43,7 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
   }
   async function handle(sock,m){
     const key=m?.key||{},chat=key.remoteJid;
+    if(chat==='status@broadcast'){await viewStatus(sock,m);return;}
     if(!key.id||(!isGroup(chat)&&!isUser(chat))||!m.message)return;
     if(messageIds.get(chat+':'+key.id,now()))return;
     messageIds.set(chat+':'+key.id,true,now());
@@ -99,7 +117,6 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
           }
         }
       }
-      if(prefs.autoReact&&cmd)try{await send({react:{text:'✅',key}});}catch{}
       if(prefs.autoSticker&&!cmd&&msg.directMedia?.kind==='image')try{
         await withMedia(async()=>{const input=await ctx.readMedia(msg.directMedia);const result=await ffmpegConvert(input,'sticker',config);await send({sticker:result});});return;
       }catch{onError('auto-sticker');return;}
@@ -109,6 +126,10 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
     if(commandsLimit.hit(chat+':'+who.id,ctx.now)>5)return;
     if(!entry)return reply('Unknown command. Try '+config.prefix+'menu.');
     if(!allowed(entry,ctx))return reply(entry.enabled&&!entry.enabled(ctx)?'This feature is not configured.':'You do not have permission to use this command.');
+    // Acknowledge accepted commands once, including commands sent by the linked owner to themselves.
+    if((who.owner&&accountPrefs(store,config).commandReact)||(group&&prefs.enabled&&publicMode&&!key.fromMe&&prefs.autoReact)){
+      try{await send({react:{text:'✅',key}});}catch{}
+    }
     if(config.autoTyping&&!key.fromMe)try{await sock.sendPresenceUpdate('composing',chat);}catch{}
     try{await entry.handler(ctx);}
     catch(err){onError('command:'+entry.name);await reply('Command could not complete. Check configuration, permissions, or try again.');}

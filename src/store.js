@@ -2,7 +2,15 @@ import { mkdir, readFile, writeFile, rename, chmod } from 'node:fs/promises';
 import { createHmac, randomBytes } from 'node:crypto';
 import path from 'node:path';
 
-const initial = () => ({ version: 1, salt: randomBytes(32).toString('hex'), mode: null, groups: {}, players: {}, afk: {}, warnings: {} });
+const initial = () => ({ version: 1, salt: randomBytes(32).toString('hex'), mode: null, automation: {}, groups: {}, players: {}, afk: {}, warnings: {} });
+// Old version-1 state files have no automation property; preserve them as-is until a setting is changed.
+export function accountPrefs(store,config){
+  const saved=store.read(s=>s.automation)||{};
+  return {
+    autoViewStatus: typeof saved.autoViewStatus==='boolean'?saved.autoViewStatus:config.autoViewStatus===true,
+    commandReact: typeof saved.commandReact==='boolean'?saved.commandReact:config.commandReact!==false
+  };
+}
 export const defaults = Object.freeze({ enabled: false, welcome: false, goodbye: false, antiLink: false, antiInvite: false, antiSpam: false, antiTag: false, antiMedia: false, antiSwear: false, autoReact: false, autoSticker: false, rules: '', bannedWords: [] });
 const clone = value => structuredClone(value);
 export function memoryStore() { return makeStore(initial(), async () => {}); }

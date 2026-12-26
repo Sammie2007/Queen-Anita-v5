@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBot } from '../src/bot.js';
 import { readConfig,normalizePhone } from '../src/config.js';
-import { memoryStore,openStore } from '../src/store.js';
+import { memoryStore,openStore,accountPrefs } from '../src/store.js';
 import { parseMessage } from '../src/transport/message.js';
 import { mkdtemp,rm,stat } from 'node:fs/promises';
 import os from 'node:os';
@@ -64,6 +64,49 @@ test('public mode cannot invoke owner commands',async()=>{
 test('outbound text cannot trigger another bot command',async()=>{
   const f=fixture();
   assert.equal(reply(await f.send('.echo .ping',{from:self,fromMe:true})),'↳ .ping');
+});
+test('owner commands receive one reaction on the original key; rejected or ordinary messages do not',async()=>{
+  const f=fixture();
+  const sent=await f.send('.ping',{from:self,chat:self,fromMe:true,id:'my-command'});
+  assert.deepEqual(sent[0].react,{text:'✅',key:{remoteJid:self,id:'my-command',fromMe:true}});
+  assert.match(reply(sent),/Pong/);
+  assert.deepEqual(await f.send('.ping',{from:self,chat:self,fromMe:true,id:'my-command'}),[]);
+  assert.equal((await f.send('.invalid',{from:self,chat:self,fromMe:true})).some(x=>x.react),false);
+  assert.equal((await f.send('.ping',{from:guest})).some(x=>x.react),false);
+  assert.deepEqual(await f.send('ordinary message',{from:self,chat:self,fromMe:true}),[]);
+  assert.match(reply(await f.send('.autoreact off',{from:self,chat:self,fromMe:true})),/off/);
+  assert.equal((await f.send('.ping',{from:self,chat:self,fromMe:true})).some(x=>x.react),false);
+  f.tick(11000);
+  assert.match(reply(await f.send('.autoreact on',{from:guest})),/permission/);
+  assert.equal(accountPrefs(f.store,readConfig({})).commandReact,false);
+});
+test('auto-view is owner-only, opt-in, reads only fresh incoming status keys once',async()=>{
+  const f=fixture({BOT_MODE:'private'}), receipts=[];
+  f.sock.readMessages=async keys=>receipts.push(...keys);
+  const status=(id,patch={},content={extendedTextMessage:{text:'News'}},timestamp=1800000000)=>({key:{remoteJid:'status@broadcast',participant:guest,id,fromMe:false,...patch},message:content,messageTimestamp:timestamp});
+  await f.bot.enqueue(f.sock,status('off'));assert.equal(receipts.length,0);
+  assert.deepEqual(await f.send('.autoview on',{from:guest}),[]);
+  assert.equal(accountPrefs(f.store,readConfig({})).autoViewStatus,false);
+  assert.match(reply(await f.send('.autoview on',{from:self,chat:self,fromMe:true})),/on/);
+  await f.bot.enqueue(f.sock,status('fresh'));
+  await f.bot.enqueue(f.sock,status('fresh'));
+  await f.bot.enqueue(f.sock,status('own',{fromMe:true}));
+  await f.bot.enqueue(f.sock,status('own-alt',{participant:self}));
+  await f.bot.enqueue(f.sock,status('no-participant',{participant:undefined}));
+  await f.bot.enqueue(f.sock,status('bad-contact',{participant:group}));
+  await f.bot.enqueue(f.sock,status('old',{},undefined,1799900000));
+  await f.bot.enqueue(f.sock,status('no-timestamp',{},undefined,0));
+  await f.bot.enqueue(f.sock,status('future',{},undefined,1800001000));
+  await f.bot.enqueue(f.sock,status('view-once',{}, {viewOnceMessageV2:{message:{imageMessage:{}}}}));
+  await f.bot.enqueue(f.sock,status('view-once-flag',{}, {imageMessage:{viewOnce:true}}));
+  await f.bot.enqueue(f.sock,status('protocol',{}, {protocolMessage:{type:0}}));
+  await f.bot.enqueue(f.sock,status('video',{}, {videoMessage:{}}));
+  assert.deepEqual(receipts,[
+    {remoteJid:'status@broadcast',participant:guest,id:'fresh',fromMe:false},
+    {remoteJid:'status@broadcast',participant:guest,id:'video',fromMe:false}
+  ]);
+  assert.match(reply(await f.send('.autoview off',{from:self,chat:self,fromMe:true})),/off/);
+  await f.bot.enqueue(f.sock,status('disabled'));assert.equal(receipts.length,2);
 });
 test('deduplicates same messages and excludes broadcast/status/view-once',async()=>{
   const f=fixture();
@@ -144,6 +187,30 @@ test('quote parsing rejects view-once and cross-chat media',()=>{
   assert.equal(parseMessage(make({...common,remoteJid:'9@g.us',quotedMessage:{imageMessage:{}}})).media,null);
   assert.equal(parseMessage(make({...common,quotedMessage:{imageMessage:{}}})).media.kind,'image');
 });
+test('save copies only ordinary supported media into the linked owner self-chat',async()=>{
+  const f=fixture({BOT_MODE:'private'});let downloads=0;
+  const png=Buffer.from([137,80,78,71,13,10,26,10]);
+  f.sock.downloadContentFromMessage=async()=>{downloads++;return [png];};
+  const common={stanzaId:'quoted',participant:self};
+  const opts={from:self,chat:self,fromMe:true};
+  const saved=await f.send('.save',{...opts,context:{...common,quotedMessage:{imageMessage:{}}}});
+  assert.deepEqual(saved.find(x=>x.document)?.document,png);
+  assert.equal(saved.find(x=>x.document)?.mimetype,'image/png');
+  assert.equal(downloads,1);
+  for(const quotedMessage of [
+    {viewOnceMessageV2:{message:{imageMessage:{}}}},
+    {imageMessage:{viewOnce:true}},
+    {ephemeralMessage:{message:{imageMessage:{}}}},
+    {imageMessage:{contextInfo:{expiration:86400}}}
+  ]){
+    const result=await f.send('.save',{...opts,context:{...common,quotedMessage}});
+    assert.match(reply(result),/cannot be saved/);
+    assert.equal(result.some(x=>x.document),false);
+  }
+  f.tick(11000);
+  assert.match(reply(await f.send('.save',{...opts,chat:guest,context:{...common,quotedMessage:{imageMessage:{}}}})),/self-chat only/);
+  assert.equal(downloads,1);
+});
 test('quiz reward, daily rate limit, shop uses virtual coins',async()=>{
   const f=fixture();
   assert.match(reply(await f.send('.quiz')),/9 × 7/);
@@ -170,10 +237,15 @@ test('persistent state writes atomically, hashes keys, and preserves data',async
   const dir=await mkdtemp(path.join(os.tmpdir(),'sammie-test-'));
   try{
     const store=await openStore(dir);
+    await store.update(s=>{delete s.automation;});
+    const previous=await openStore(dir);
+    assert.deepEqual(accountPrefs(previous,readConfig({})),{autoViewStatus:false,commandReact:true});
+    await store.update(s=>{s.automation={autoViewStatus:true,commandReact:false};});
     await Promise.all([store.player(guest,p=>p.coins+=10),store.player(guest,p=>p.coins+=15)]);
     await store.setGroup(group,{enabled:true});
     const restored=await openStore(dir);
     assert.equal(restored.group(group).enabled,true);
+    assert.deepEqual(accountPrefs(restored,readConfig({})),{autoViewStatus:true,commandReact:false});
     assert.equal((await restored.player(guest,p=>p)).coins,25);
     assert.ok(!JSON.stringify(restored.read(s=>s)).includes(guest));assert.equal((await stat(path.join(dir,'state.json'))).mode&0o777,0o600);
     await restored.forget(guest,group);assert.equal((await restored.player(guest,p=>p)).coins,0);

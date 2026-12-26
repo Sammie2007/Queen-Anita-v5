@@ -1,5 +1,6 @@
-import { ffmpegConvert } from '../services/media.js';
+import { ffmpegConvert, detect } from '../services/media.js';
 import { downloadAllowed } from '../services/download.js';
+import { normalizeJid, matches } from '../identity.js';
 
 export function registerMedia(add) {
   const a=(name,description,handler,opts={})=>add({name,description,category:'Media',handler,...opts});
@@ -28,4 +29,15 @@ export function registerMedia(add) {
     if(!ctx.quotedKey||!/^\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?$/u.test(ctx.args))return ctx.reply('Reply to a normal message with '+ctx.config.prefix+'react 👍.');
     return ctx.send({react:{text:ctx.args,key:ctx.quotedKey}});
   });
+  a('save','Save normal media in your own self-chat',async ctx=>{
+    if(ctx.group||!matches([normalizeJid(ctx.chat)],ctx.ownIds))return ctx.reply('Use '+ctx.config.prefix+'save in your own self-chat only.');
+    const media=ctx.savableMedia;
+    if(!media||!['image','video','audio','sticker'].includes(media.kind))return ctx.reply('Attach or reply to ordinary media you have permission to keep. View-once and disappearing media cannot be saved.');
+    const formats={jpeg:['jpg','image/jpeg','image'],png:['png','image/png','image'],webp:['webp','image/webp','image','sticker'],gif:['gif','image/gif','image'],mp4:['mp4','video/mp4','video'],ogg:['ogg','audio/ogg','audio'],mp3:['mp3','audio/mpeg','audio'],wav:['wav','audio/wav','audio']};
+    return ctx.withMedia(async()=>{
+      const buffer=await ctx.readMedia(media),format=formats[detect(buffer)];
+      if(!format||!format.slice(2).includes(media.kind))return ctx.reply('Unsupported media format.');
+      return ctx.send({document:buffer,fileName:'sammie-saved.'+format[0],mimetype:format[1]});
+    });
+  },{role:'owner'});
 }

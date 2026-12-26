@@ -59,11 +59,11 @@ The menu only lists commands allowed by the current permissions and configuratio
 | Category | Commands |
 | --- | --- |
 | Essentials | menu/help, ping, about, owner, uptime, echo, time, calc, choose, poll, afk, back, forgetme |
-| Owner | mode, settings |
+| Owner | mode, settings, autoview, autoreact |
 | Group | group, toggle, moderation, setrules, rules, badwords, groupinfo, kick/remove, promote, demote, open, close, setname, setdesc, invite, revokeinvite, warn, warnings, resetwarn, delete |
 | Games | dice/roll, coin/flip, rps, quiz, answer, ttt/tictactoe, move, cancelgame |
 | RPG | profile/balance/wallet, daily, work, hunt, shop, buy, heal, inventory |
-| Media | sticker/s, image/toimage, audio/toaudio, voice, compress, download, react |
+| Media | sticker/s, image/toimage, audio/toaudio, voice, compress, download, react, save |
 | AI | ai, translate, summarize, rewrite |
 
 Virtual coins and inventory have no monetary value. Games run locally.
@@ -74,6 +74,9 @@ Virtual coins and inventory have no monetary value. Games run locally.
 - For direct authorized images or PDFs only, set `DOWNLOAD_HOSTS` to exact trusted hostnames. Redirects, arbitrary/private-network hosts, archives and executables are blocked. Downloaded files are sent back without retaining them. This is not a social media scraper or a protected-content downloader.
 - AI is off by default. To use it, set `AI_ENDPOINT` (the full HTTPS chat-completions endpoint of your chosen provider), `AI_API_KEY` and `AI_MODEL` in your local environment. Only explicit command text is sent — not chat history, sessions or contacts. Tell group users that their AI prompts go to the configured provider. Do not share private data with AI commands.
 - Set `ANTI_CALL=true` to decline incoming direct call offers; `AUTO_READ=true` to mark incoming commands read; `AUTO_TYPING=true` for typing indicators. All are disabled by default. Group auto-react and auto-sticker are separately opt-in.
+- In your own chat, `.autoview on` enables automatic viewing of new ordinary statuses delivered while the bot runs; `.autoview off` disables it. WhatsApp's read-receipt privacy settings are respected. Status content is not downloaded, archived or reacted to.
+- Recognized, permitted owner commands get a ✅ reaction on the original command message by default. Use `.autoreact off` to disable or `.autoreact on` to re-enable it; `.settings` shows both automation switches. They persist in your local data directory; no new pairing is needed on update.
+- Within your own self-chat, attach an ordinary image/video/audio file with a `.save` caption or reply to ordinary media with `.save` to get a copy as a file. Only save material you have permission to keep. View-once, deleted and disappearing messages are not saved.
 
 ## Branding
 
@@ -98,7 +101,7 @@ The Docker pairing command is interactive and exits after the session is saved; 
 - The npm package is pinned to `@whiskeysockets/baileys@7.3.1` and a resolved lockfile. See [Baileys documentation](https://baileys.wiki/).
 - Automated tests cover permissions, bot commands, mock socket events, pairing controller, real loopback pairing page authorization, local SQLite SDK initialization, IP/URL validation, and real FFmpeg image/sticker conversion.
 - A live WhatsApp session and real account pairing have **not** been tested here; the first pairing requires your own phone and approval. AI live providers and live group actions are also not verified against WhatsApp.
-- Anita's hidden remote command payload could not be reviewed. Feature parity is based on the accessible code/configuration categories, not a verified list of all original commands. This implementation intentionally excludes deleted/view-once recovery, covert monitoring, bulk unsolicited messaging, invasive contact scraping, arbitrary code or shell commands, and unlicensed media scraping. No automatic status viewing/reactions, automated NSFW classifier, or external social-platform downloader is implemented.
+- Anita's hidden remote command payload could not be reviewed. Feature parity is based on the accessible code/configuration categories, not a verified list of all original commands. This implementation intentionally excludes deleted/view-once recovery, covert monitoring, bulk unsolicited messaging, invasive contact scraping, arbitrary code or shell commands, and unlicensed media scraping. Automatic status viewing is opt-in; no automatic status reactions, automated NSFW classifier, or external social-platform downloader is implemented.
 
 Read the [cloud deployment guide](docs/cloud-deployment.md), [legacy execution audit](docs/anita-loader-audit.md), [feature coverage](docs/feature-coverage.md), and [security notes](docs/security.md). The historical public ZIP on the previous default branch still needs separate credential revocation and privacy cleanup; deleting it at this branch's tip does not erase Git history.
 

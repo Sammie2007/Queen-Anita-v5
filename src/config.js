@@ -32,5 +32,6 @@ export function readConfig(env = process.env) {
     dataDir: path.resolve(env.DATA_DIR || './data'), pairPort, aiEndpoint: aiEndpoint?.href,
     aiKey: env.AI_API_KEY || '', aiModel: env.AI_MODEL || '', downloadHosts,
     antiCall: flag(env.ANTI_CALL), autoRead: flag(env.AUTO_READ), autoTyping: flag(env.AUTO_TYPING),
+    autoViewStatus: flag(env.AUTO_VIEW_STATUS), commandReact: env.COMMAND_REACT===undefined || flag(env.COMMAND_REACT),
     ffmpeg: env.FFMPEG || 'ffmpeg', maxMedia: mediaMb * 1024 * 1024 });
 }
