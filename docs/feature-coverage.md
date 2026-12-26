@@ -3,9 +3,9 @@ Sammie-MD implements original equivalents for the accessible Anita V5 configurat
 
 | Category | Implementation |
 | --- | --- |
-| Pairing and session | Own local pairing CLI and protected loopback web panel, official linking confirmation, local SQLite auth file, reconnect provided by Baileys |
+| Pairing and session | Own local pairing CLI and protected loopback web panel, official linking confirmation, local SQLite auth file, reconnect provided by Baileys; .pair provides private self-hosting instructions, never a remotely issued code |
 | Identity and branding | Configurable bot/owner name, prefix, timezone, generated menu |
-| Owner settings | Owner-only mode/settings; optional additional owner number; private by default |
+| Owner settings | Owner-only mode/settings and group-local individual command grants/revocation; optional additional owner number; private by default |
 | Administration | Enable per group, kick/promote/demote targeted member, open/close group, name/description, revoke/current invite, group info, delete quoted message |
 | Moderation | Opt-in link/invite/spam/mass-tag/media/word filters; warnings and reset; admin exemption and fresh privileges for administrative commands |
 | Group automations | Welcome/goodbye, optional auto reactions, optional image-to-sticker, user-set AFK and group away notification |

@@ -14,12 +14,38 @@ async function targetFor(ctx) {
 }
 export function registerGroup(add) {
   const a=(name,description,handler,opts={})=>add({name,description,category:'Group',handler,role:'admin',...opts});
-  a('group','Enable or disable the bot here',async ctx=>{
+  a('group','Enable or pause the bot here',async ctx=>{
     if(!['on','off','status'].includes(ctx.args))return ctx.reply('Use '+ctx.config.prefix+'group on|off|status');
-    if(ctx.args==='status')return ctx.reply('Group bot: '+(ctx.store.group(ctx.chat).enabled?'enabled':'disabled'));
-    await ctx.store.setGroup(ctx.chat,{enabled:ctx.args==='on'});
-    return ctx.reply(ctx.args==='on'?'Group bot enabled. Moderation features are individually off until enabled.':'Group bot disabled; commands and automation stop.');
+    const prefs=ctx.store.group(ctx.chat);
+    if(ctx.args==='status')return ctx.reply('Group bot: '+(prefs.commandsPaused?'paused':prefs.enabled?'enabled':'owner/allowed commands only')+'\nGroup automation: '+(prefs.enabled&&!prefs.commandsPaused?'enabled':'off'));
+    await ctx.store.setGroup(ctx.chat,{enabled:ctx.args==='on',commandsPaused:ctx.args==='off'});
+    return ctx.reply(ctx.args==='on'?'Group bot enabled. Moderation features are individually opt-in.':'Group bot paused; commands and automation stop until a group admin enables it.');
   });
+  for(const [name,enabled,description] of [['add',true,'Allow one group member to use commands'],['unallow',false,'Revoke one member’s command access']]){
+    a(name,description,async ctx=>{
+      if(!ctx.group)return ctx.reply('Use '+ctx.config.prefix+name+' in the group where you want to change access.');
+      const member=ctx.target();
+      if(!member||ctx.mentions.length>1||ctx.quotedSender&&!matches([ctx.quotedSender],participantIds(member)))return ctx.reply('Tag exactly one current group member or reply to their message.');
+      const ids=participantIds(member);
+      if(matches(ids,ctx.ownIds)||ctx.config.ownerNumber&&ids.includes(ctx.config.ownerNumber+'@s.whatsapp.net'))return ctx.reply('The owner already has access.');
+      const result=await ctx.store.setGroupAccess(ctx.chat,ids,enabled);
+      if(result==='limit')return ctx.reply('This group has reached its 50-member access limit.');
+      if(result==='absent')return ctx.reply('That member does not have an individual access grant.');
+      if(result==='invalid')return ctx.reply('Could not verify the selected member.');
+      return ctx.reply(enabled?'✅ Member allowed in this group. Normal commands are available; admin and owner permissions are unchanged.':'Member access removed. Public-mode and existing admin permissions are unchanged.');
+    },{role:'owner',category:'Owner',aliases:enabled?['allow']:['revokeaccess']});
+  }
+  a('allowed','Check access for a member or count allowed members',ctx=>{
+    if(!ctx.group)return ctx.reply('Use '+ctx.config.prefix+'allowed in a group.');
+    if(ctx.mentions.length>1)return ctx.reply('Tag only one member.');
+    if(ctx.mentions.length||ctx.quotedSender){
+      const member=ctx.target();
+      if(!member||ctx.quotedSender&&!matches([ctx.quotedSender],participantIds(member)))return ctx.reply('Tag or reply to one current member.');
+      return ctx.reply(ctx.store.hasGroupAccess(ctx.chat,participantIds(member))?'This member has an individual access grant.':'This member has no individual access grant.');
+    }
+    const count=ctx.meta.participants.filter(p=>ctx.store.hasGroupAccess(ctx.chat,participantIds(p))).length;
+    return ctx.reply('Allowed current members in this group: '+count+'. Tag or reply to a member with '+ctx.config.prefix+'allowed to check their access.');
+  },{role:'owner',category:'Owner'});
   a('toggle','Configure moderation and automation',async ctx=>{
     const [feature,value,...extra]=ctx.args.toLowerCase().split(/\s+/);
     if(extra.length||!Object.hasOwn(features,feature)||!['on','off'].includes(value))return ctx.reply(help(ctx));

@@ -127,6 +127,78 @@ test('group authorization fails closed if metadata unavailable',async()=>{
   assert.deepEqual(await f.send('.group on',{chat:group,from:admin}),[]);
   assert.equal(f.store.group(group).enabled,false);
 });
+test('private group lets owner and individually granted members use ordinary commands only in that group',async()=>{
+  const f=fixture({BOT_MODE:'private'});
+  const owner={chat:group,from:self,fromMe:true};
+  assert.match(reply(await f.send('.ping',owner)),/Pong/);
+  assert.deepEqual(await f.send('.ping',{chat:group,from:guest}),[]);
+  const add=await f.send('.add',{...owner,context:{mentionedJid:[guest]}});
+  assert.match(reply(add),/Member allowed/);
+  const granted=await f.send('.ping',{chat:group,from:guestLid});
+  assert.match(reply(granted),/Pong/);
+  assert.equal(granted.find(x=>x.react)?.react?.text,'✅');
+  assert.ok(f.store.hasGroupAccess(group,[guest]));
+  assert.ok(f.store.hasGroupAccess(group,[guestLid]));
+  assert.deepEqual(await f.send('.ping',{chat:'99@g.us',from:guest}),[]);
+  assert.deepEqual(await f.send('.ping',{from:guest}),[]);
+  assert.match(reply(await f.send('.mode public',{chat:group,from:guest})),/permission/);
+  assert.match(reply(await f.send('.add',{chat:group,from:guest,context:{mentionedJid:[admin]}})),/permission/);
+  assert.match(reply(await f.send('.kick',{chat:group,from:guest,context:{mentionedJid:[admin]}})),/permission/);
+  assert.equal(f.bot.mode(),'private');assert.equal(f.actions.length,0);
+  assert.equal(f.store.group(group).enabled,false);
+});
+test('reply-based access, owner checks, and revocation work across verified PN and LID aliases',async()=>{
+  const f=fixture({BOT_MODE:'private'}),owner={chat:group,from:self,fromMe:true};
+  const quote={stanzaId:'quoted',participant:guestLid,quotedMessage:{conversation:'hello'}};
+  assert.match(reply(await f.send('.add 2341000000003',owner)),/Tag exactly one/);
+  assert.match(reply(await f.send('.add',{...owner,context:{...quote,mentionedJid:[admin]}})),/Tag exactly one/);
+  assert.match(reply(await f.send('.add',{...owner,context:quote})),/Member allowed/);
+  assert.match(reply(await f.send('.allowed',{...owner,context:{mentionedJid:[guest]}})),/has an individual/);
+  assert.match(reply(await f.send('.unallow',{...owner,context:{mentionedJid:[guest]}})),/access removed/);
+  assert.deepEqual(await f.send('.ping',{chat:group,from:guestLid}),[]);
+  assert.equal(f.store.hasGroupAccess(group,[guest]),false);
+});
+test('group admin can pause and resume even in private mode; grant never creates admin privileges',async()=>{
+  const f=fixture({BOT_MODE:'private'}),owner={chat:group,from:self,fromMe:true};
+  await f.send('.add',{...owner,context:{mentionedJid:[guest]}});
+  assert.match(reply(await f.send('.group off',{chat:group,from:admin})),/paused/);
+  assert.deepEqual(await f.send('.ping',owner),[]);
+  assert.deepEqual(await f.send('.ping',{chat:group,from:guest}),[]);
+  assert.match(reply(await f.send('.group on',{chat:group,from:admin})),/enabled/);
+  assert.match(reply(await f.send('.ping',{chat:group,from:guest})),/Pong/);
+  assert.match(reply(await f.send('.kick',{chat:group,from:guest,context:{mentionedJid:[admin]}})),/permission/);
+  assert.equal(f.actions.length,0);
+  await f.bot.participants(f.sock,{id:group,action:'remove',participants:[{id:guestLid}]});
+  assert.equal(f.store.hasGroupAccess(group,[guest]),false);
+  assert.deepEqual(await f.send('.ping',{chat:group,from:guest}),[]);
+});
+test('pair guide never accepts or repeats phone numbers, and does not grant direct-chat access',async()=>{
+  const f=fixture({BOT_MODE:'private'});
+  const sent=await f.send('.pair 2348012345678',{from:guest});
+  assert.match(reply(sent),/own device/);
+  assert.match(reply(sent),/does not link accounts/);
+  assert.doesNotMatch(reply(sent),/2348012345678/);
+  assert.equal(sent.some(x=>x.react),false);
+  assert.deepEqual(await f.send('.ping',{from:guest}),[]);
+  assert.deepEqual(await f.send('.pair',{chat:group,from:guest}),[]);
+});
+test('group grants survive restart with hashed aliases and old disabled group state stays paused',async()=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),'sammie-grants-'));
+  try{
+    const store=await openStore(dir);
+    await store.update(s=>{s.groups[store.key('group','98@g.us')]={enabled:false};});
+    await store.setGroupAccess(group,[guestLid,guest],true);
+    const restored=await openStore(dir);
+    assert.equal(restored.group('98@g.us').commandsPaused,true);
+    assert.equal(restored.group(group).commandsPaused,false);
+    assert.equal(restored.hasGroupAccess(group,[guest]),true);
+    assert.equal(restored.hasGroupAccess(group,[guestLid]),true);
+    assert.equal(restored.hasGroupAccess('99@g.us',[guest]),false);
+    assert.ok(!JSON.stringify(restored.read(s=>s)).includes(guest));
+    await restored.setGroupAccess(group,[guest],false);
+    assert.equal(restored.hasGroupAccess(group,[guestLid]),false);
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
 test('group moderation cannot be used by a non-admin',async()=>{
   const f=fixture();await f.store.setGroup(group,{enabled:true});
   assert.match(reply(await f.send('.kick',{from:guest,chat:group,context:{mentionedJid:[admin]}})),/permission/);

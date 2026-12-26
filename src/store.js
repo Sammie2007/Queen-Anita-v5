@@ -11,7 +11,7 @@ export function accountPrefs(store,config){
     commandReact: typeof saved.commandReact==='boolean'?saved.commandReact:config.commandReact!==false
   };
 }
-export const defaults = Object.freeze({ enabled: false, welcome: false, goodbye: false, antiLink: false, antiInvite: false, antiSpam: false, antiTag: false, antiMedia: false, antiSwear: false, autoReact: false, autoSticker: false, rules: '', bannedWords: [] });
+export const defaults = Object.freeze({ enabled: false, commandsPaused: false, memberGrants: [], welcome: false, goodbye: false, antiLink: false, antiInvite: false, antiSpam: false, antiTag: false, antiMedia: false, antiSwear: false, autoReact: false, autoSticker: false, rules: '', bannedWords: [] });
 const clone = value => structuredClone(value);
 export function memoryStore() { return makeStore(initial(), async () => {}); }
 function makeStore(state, flush) {
@@ -28,10 +28,35 @@ function makeStore(state, flush) {
     return work;
   }
   const key = (...parts) => createHmac('sha256', state.salt).update(JSON.stringify(parts)).digest('hex');
+  const grantKeys=(groupId,ids)=>[...new Set(ids.filter(Boolean).map(id=>key('access',groupId,id)))];
+  const overlaps=(a,b)=>a.some(x=>b.includes(x));
+  const grants=(s,groupId)=>s.groups[key('group',groupId)]?.memberGrants||[];
   return { key, read: fn => clone(fn(state)), update,
-    group: id => ({ ...clone(defaults), ...(clone(state.groups[key('group',id)] || {})) }),
+    group: id => {
+      const saved=clone(state.groups[key('group',id)]||{});
+      // Existing groups explicitly disabled before access grants remain paused.
+      return {...clone(defaults),...saved,commandsPaused:saved.commandsPaused??(saved.enabled===false)};
+    },
     async setGroup(id, patch) {
       return update(s => { const k=key('group',id); s.groups[k] = { ...defaults, ...(s.groups[k] || {}), ...patch }; return s.groups[k]; });
+    },
+    hasGroupAccess(groupId,ids) {
+      const keys=grantKeys(groupId,ids);
+      return keys.length>0&&grants(state,groupId).some(g=>overlaps(g,keys));
+    },
+    async setGroupAccess(groupId,ids,enabled) {
+      const keys=grantKeys(groupId,ids);
+      if(!keys.length)return 'invalid';
+      return update(s=>{
+        const k=key('group',groupId),previous=grants(s,groupId);
+        const found=previous.filter(g=>overlaps(g,keys)),rest=previous.filter(g=>!overlaps(g,keys));
+        if(enabled&&!found.length&&rest.length>=50)return 'limit';
+        if(!enabled&&!found.length)return 'absent';
+        // Store only group-specific, keyed hashes of service-verified identities.
+        const next=enabled?[...rest,[...new Set([...keys,...found.flat()])]]:rest;
+        s.groups[k]={...defaults,...(s.groups[k]||{}),memberGrants:next};
+        return enabled?'granted':'removed';
+      });
     },
     async player(id, fn) {
       return update(s => {

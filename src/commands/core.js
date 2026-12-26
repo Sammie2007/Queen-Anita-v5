@@ -2,7 +2,7 @@ import { accountPrefs } from '../store.js';
 export function allowed(c,ctx) {
   if (c.enabled && !c.enabled(ctx)) return false;
   if (c.role === 'owner') return ctx.owner;
-  if (c.role === 'admin') return ctx.group && ctx.admin;
+  if (c.role === 'admin') return ctx.group && ctx.admin && (c.name==='group'||ctx.groupEnabled);
   if (c.role === 'group') return ctx.group;
   return true;
 }
@@ -25,6 +25,7 @@ export function registerCore(add) {
   a('ping','Check responsiveness',ctx=>ctx.reply('Pong! 🟢'));
   a('about','Bot information',ctx=>ctx.reply(ctx.config.name+' v1.0 · Original by '+ctx.config.ownerName+'\nNo third-party code loader.'));
   a('owner','Show owner name',ctx=>ctx.reply('Owner: '+ctx.config.ownerName));
+  a('pair','Private setup instructions for your own bot',ctx=>ctx.reply('Set up your own private Sammie-MD instance using the clean project guide:\nhttps://github.com/Sammie2007/Queen-Anita-v5/tree/security/clean-starter#quick-start--linux-windows-macos-or-android-termux\nRun npm run pair on your own device and approve linking in your own WhatsApp. Do not send your number, linking code, or session in this chat. This command does not link accounts.'));
   a('uptime','Show runtime uptime',ctx=>ctx.reply('Uptime: '+Math.floor(process.uptime()/60)+' min '+Math.floor(process.uptime()%60)+' sec'));
   a('echo','Repeat your text',ctx=>ctx.reply(ctx.args?ctx.args.slice(0,500):'Usage: '+ctx.config.prefix+'echo <text>'));
   a('time','Local date and time',ctx=>ctx.reply(new Intl.DateTimeFormat('en-NG',{timeZone:ctx.config.timeZone,dateStyle:'full',timeStyle:'short'}).format(new Date())));
@@ -54,11 +55,11 @@ export function registerCore(add) {
   a('forgetme','Erase your bot profile and this chat’s records',async ctx=>{await ctx.store.forget(ctx.sender,ctx.chat);return ctx.reply('Removed your saved game profile and your away/warning records for this chat.');});
   a('mode','Set private or public mode',async ctx=>{
     if(!['private','public'].includes(ctx.args))return ctx.reply('Usage: '+ctx.config.prefix+'mode private|public');
-    await ctx.store.update(s=>{s.mode=ctx.args});return ctx.reply('Bot mode: '+ctx.args+'. Group automation remains opt-in.');
+    await ctx.store.update(s=>{s.mode=ctx.args});return ctx.reply('Bot mode: '+ctx.args+'. In private mode, only the owner and explicitly allowed group members can use commands. Group automation remains opt-in.');
   },{role:'owner',category:'Owner'});
   for(const [name,key,label,description] of [
     ['autoview','autoViewStatus','Automatic status viewing','Turn new status viewing on or off'],
-    ['autoreact','commandReact','Owner command reactions','Turn command acknowledgments on or off']
+    ['autoreact','commandReact','Owner and allowed-member command reactions','Turn command acknowledgments on or off']
   ]){
     a(name,description,async ctx=>{
       const status=accountPrefs(ctx.store,ctx.config)[key];
@@ -71,6 +72,6 @@ export function registerCore(add) {
   }
   a('settings','Show non-secret settings',ctx=>{
     const prefs=accountPrefs(ctx.store,ctx.config);
-    return ctx.reply('Name: '+ctx.config.name+'\nPrefix: '+ctx.config.prefix+'\nMode: '+(ctx.store.read(s=>s.mode)||ctx.config.mode)+'\nAI: '+(ctx.config.aiKey&&ctx.config.aiModel&&ctx.config.aiEndpoint?'configured':'off')+'\nAuto-read: '+ctx.config.autoRead+'\nAuto-typing: '+ctx.config.autoTyping+'\nAuto-view status: '+(prefs.autoViewStatus?'on':'off')+'\nOwner command reactions: '+(prefs.commandReact?'on':'off'));
+    return ctx.reply('Name: '+ctx.config.name+'\nPrefix: '+ctx.config.prefix+'\nMode: '+(ctx.store.read(s=>s.mode)||ctx.config.mode)+'\nAI: '+(ctx.config.aiKey&&ctx.config.aiModel&&ctx.config.aiEndpoint?'configured':'off')+'\nAuto-read: '+ctx.config.autoRead+'\nAuto-typing: '+ctx.config.autoTyping+'\nAuto-view status: '+(prefs.autoViewStatus?'on':'off')+'\nOwner/allowed-member command reactions: '+(prefs.commandReact?'on':'off'));
   },{role:'owner',category:'Owner'});
 }

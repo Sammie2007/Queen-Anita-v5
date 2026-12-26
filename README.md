@@ -38,9 +38,13 @@ The pairing page is deliberately bound to `127.0.0.1`, protected by an ephemeral
 
 ### 2. Use your bot
 
-By default, only the linked account (and an explicitly configured additional owner number) can use it. Send `.menu` in your own chat as a first test. The default prefix is a dot.
+By default, only the linked account (and an explicitly configured additional owner number) plus individually allowed members in their designated groups can use normal commands. Send `.menu` in your own chat as a first test. The default prefix is a dot.
 
-For group use, explicitly send `.mode public` from the linked account. An actual group admin must enable each group's bot with `.group on`. Moderation features remain off until individually enabled. Examples:
+### Select who can use the bot in a group
+
+Keep `.mode private` to restrict normal commands to the owner and individually approved group participants. The owner can use ordinary commands in groups where the bot has not been paused. In the desired group, tag exactly one current member with `.add @member`, or reply directly to their message with `.add`. The grant is local to that group, does not grant owner/admin powers, and survives restarts. Use `.allowed` to count individual grants (or tag/reply to check one person), and `.unallow` with a tag or reply to revoke one grant. Members who leave lose their grant when the departure event is received.
+
+To let everyone use commands, explicitly send `.mode public` from the linked account; public access in a group requires an actual group admin to send `.group on`. Real group admins can send `.group off` to pause the bot for everyone, including the owner, and `.group on` to resume it. Admin-only commands require enabled group controls and actual admin privileges. Automatic group moderation requires public mode and individual opt-ins. Examples:
 
 ```text
 .toggle welcome on
@@ -50,6 +54,8 @@ For group use, explicitly send `.mode public` from the linked account. An actual
 .moderation
 ```
 
+Anyone who wants their own separate Sammie-MD instance can send `.pair` in a direct chat for the clean project setup guide. The command does not request a phone number or WhatsApp linking code; run the actual pairing process privately on the intended device. There is no shared multi-account session store.
+
 Notify members before enabling monitoring or automatic actions. The linked account must be a group admin for participant changes and message deletion. The bot never automatically removes people for a filter violation.
 
 ## Commands and features
@@ -58,8 +64,8 @@ The menu only lists commands allowed by the current permissions and configuratio
 
 | Category | Commands |
 | --- | --- |
-| Essentials | menu/help, ping, about, owner, uptime, echo, time, calc, choose, poll, afk, back, forgetme |
-| Owner | mode, settings, autoview, autoreact |
+| Essentials | menu/help, ping, about, owner, pair, uptime, echo, time, calc, choose, poll, afk, back, forgetme |
+| Owner | mode, settings, autoview, autoreact, add/allow, unallow/revokeaccess, allowed |
 | Group | group, toggle, moderation, setrules, rules, badwords, groupinfo, kick/remove, promote, demote, open, close, setname, setdesc, invite, revokeinvite, warn, warnings, resetwarn, delete |
 | Games | dice/roll, coin/flip, rps, quiz, answer, ttt/tictactoe, move, cancelgame |
 | RPG | profile/balance/wallet, daily, work, hunt, shop, buy, heal, inventory |
@@ -75,7 +81,7 @@ Virtual coins and inventory have no monetary value. Games run locally.
 - AI is off by default. To use it, set `AI_ENDPOINT` (the full HTTPS chat-completions endpoint of your chosen provider), `AI_API_KEY` and `AI_MODEL` in your local environment. Only explicit command text is sent — not chat history, sessions or contacts. Tell group users that their AI prompts go to the configured provider. Do not share private data with AI commands.
 - Set `ANTI_CALL=true` to decline incoming direct call offers; `AUTO_READ=true` to mark incoming commands read; `AUTO_TYPING=true` for typing indicators. All are disabled by default. Group auto-react and auto-sticker are separately opt-in.
 - In your own chat, `.autoview on` enables automatic viewing of new ordinary statuses delivered while the bot runs; `.autoview off` disables it. WhatsApp's read-receipt privacy settings are respected. Status content is not downloaded, archived or reacted to.
-- Recognized, permitted owner commands get a ✅ reaction on the original command message by default. Use `.autoreact off` to disable or `.autoreact on` to re-enable it; `.settings` shows both automation switches. They persist in your local data directory; no new pairing is needed on update.
+- Recognized, permitted owner and individually allowed group-member commands get a ✅ reaction on the original command message by default. Use `.autoreact off` to disable or `.autoreact on` to re-enable it; `.settings` shows both automation switches. They persist in your local data directory; no new pairing is needed on update.
 - Within your own self-chat, attach an ordinary image/video/audio file with a `.save` caption or reply to ordinary media with `.save` to get a copy as a file. Only save material you have permission to keep. View-once, deleted and disappearing messages are not saved.
 
 ## Branding

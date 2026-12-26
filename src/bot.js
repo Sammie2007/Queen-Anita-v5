@@ -60,15 +60,13 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
     const cmdMatch=/^([^\s]+)(?:\s+([\s\S]*))?$/u.exec(body);
     const cmd=cmdMatch?.[1]?.toLowerCase()||'',args=cmdMatch?.[2]?.trim()||'';
     const publicMode=mode()==='public';
-    if(!publicMode&&!who.owner)return;
-    if(group&&!prefs.enabled&&cmd!=='group'&&!(who.owner&&['menu','mode','settings','about','ping'].includes(cmd)))return;
-    if(!group&&!cmd)return;
-    if(!cmd&&!group)return;
+    if(!group&&(!cmd||!publicMode&&!who.owner&&cmd!=='pair'))return;
+    if(group&&!cmd&&(!publicMode||!prefs.enabled||prefs.commandsPaused))return;
     if(msg.text.length>4000&&cmd)return;
     if(key.fromMe&&!cmd)return;
     if(totalLimit.hit('all',now())>100)return;
     const entry=registry.get(cmd);
-    const meta=group?await groupMeta(sock,chat,entry?.role==='admin'||cmd==='poll'):null;
+    const meta=group?await groupMeta(sock,chat,entry?.role==='admin'||['poll','add','allow','unallow','revokeaccess','allowed'].includes(cmd)):null;
     if(group&&!meta)return; // Never assume group permissions or membership.
     const senderPart=findParticipant(meta?.participants,who.ids);
     if(group&&!senderPart)return;
@@ -78,6 +76,11 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
     }
     const botPart=findParticipant(meta?.participants,ownIds);
     const admin=isAdmin(senderPart),botAdmin=isAdmin(botPart);
+    const granted=group&&store.hasGroupAccess(chat,who.ids);
+    // Explicit group pauses take priority over individual grants. Real group admins
+    // may always use the group switch, but cannot grant owner-only permissions.
+    const groupControl=group&&cmd==='group'&&(admin||who.owner||granted||publicMode);
+    if(group&&cmd&&!groupControl&&(prefs.commandsPaused||!(who.owner||granted||publicMode&&prefs.enabled)))return;
     const send=async content=>{
       if(content.text?.startsWith(config.prefix))content={...content,text:'↳ '+content.text};
       if(content.caption?.startsWith(config.prefix))content={...content,caption:'↳ '+content.caption};
@@ -86,7 +89,7 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
       return sent;
     };
     const reply=text=>send({text:String(text).slice(0,7000)});
-    const ctx={config,store,canonical,chat,group,meta,sock,owner:who.owner,ownIds,admin,botAdmin,sender:who.id,now:now(),random,fetcher,games,withMedia,withAI,send,reply,...msg,args,cmd,
+    const ctx={config,store,canonical,chat,group,groupEnabled:group&&prefs.enabled&&!prefs.commandsPaused,meta,sock,owner:who.owner,granted,ownIds,admin,botAdmin,sender:who.id,now:now(),random,fetcher,games,withMedia,withAI,send,reply,...msg,args,cmd,
       targetFromQuote:()=>msg.quotedSender?findParticipant(meta?.participants,[msg.quotedSender]):null,
       target:()=>msg.mentions.length===1?findParticipant(meta?.participants,msg.mentions):msg.mentions.length===0&&msg.quotedSender?findParticipant(meta?.participants,[msg.quotedSender]):null,
       async readMedia(media){
@@ -95,7 +98,7 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
         return collect(await sock.downloadContentFromMessage(media.message,media.kind),config.maxMedia);
       }};
     if(config.autoRead&&!key.fromMe&&cmd)try{await sock.readMessages([key]);}catch{}
-    if(group&&prefs.enabled&&publicMode&&!key.fromMe){
+    if(group&&prefs.enabled&&!prefs.commandsPaused&&publicMode&&!key.fromMe&&cmd!=='group'){
       const count=spam.hit(chat+':'+who.id,ctx.now), why=violation(ctx,prefs,count);
       if(why){
         if(botAdmin)try{await sock.sendMessage(chat,{delete:key});}catch{}
@@ -122,12 +125,11 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
       }catch{onError('auto-sticker');return;}
     }
     if(!cmd)return;
-    if(!publicMode&&!who.owner)return;
     if(commandsLimit.hit(chat+':'+who.id,ctx.now)>5)return;
     if(!entry)return reply('Unknown command. Try '+config.prefix+'menu.');
-    if(!allowed(entry,ctx))return reply(entry.enabled&&!entry.enabled(ctx)?'This feature is not configured.':'You do not have permission to use this command.');
+    if(!allowed(entry,ctx))return reply(entry.enabled&&!entry.enabled(ctx)?'This feature is not configured.':entry.role==='admin'&&group&&admin&&!ctx.groupEnabled?'A group admin must enable group controls with '+config.prefix+'group on.':'You do not have permission to use this command.');
     // Acknowledge accepted commands once, including commands sent by the linked owner to themselves.
-    if((who.owner&&accountPrefs(store,config).commandReact)||(group&&prefs.enabled&&publicMode&&!key.fromMe&&prefs.autoReact)){
+    if(((who.owner||granted)&&accountPrefs(store,config).commandReact)||(group&&prefs.enabled&&!prefs.commandsPaused&&publicMode&&!key.fromMe&&prefs.autoReact)){
       try{await send({react:{text:'✅',key}});}catch{}
     }
     if(config.autoTyping&&!key.fromMe)try{await sock.sendPresenceUpdate('composing',chat);}catch{}
@@ -148,8 +150,14 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
   async function participants(sock,event){
     const chat=event?.id;if(!isGroup(chat))return;
     groupCache.delete(chat);
-    const prefs=store.group(chat);if(mode()!=='public'||!prefs.enabled)return;
     const add=event.action==='add',remove=event.action==='remove';
+    if(remove){
+      for(const member of event.participants||[]){
+        const ids=typeof member==='string'?identities(member):participantIds(member||{});
+        if(store.hasGroupAccess(chat,ids))await store.setGroupAccess(chat,ids,false);
+      }
+    }
+    const prefs=store.group(chat);if(mode()!=='public'||!prefs.enabled||prefs.commandsPaused)return;
     if((add&&prefs.welcome)||(remove&&prefs.goodbye)){
       const count=Array.isArray(event.participants)?event.participants.length:0;
       if(!count)return;
