@@ -21,7 +21,7 @@ function fixture(env={}, options={}){
     async groupInviteCode(){return 'examplecode';}
   };
   async function send(text,{from=guest,chat=from,fromMe=false,context,content,id}={}){
-    const m={key:{id:id||'incoming'+(++n),remoteJid:chat,fromMe,...(chat===group?{participant:from}:{})},
+    const m={key:{id:id||'incoming'+(++n),remoteJid:chat,fromMe,...(chat.endsWith('@g.us')?{participant:from}:{})},
       message:content|| (context?{extendedTextMessage:{text,contextInfo:context}}:{conversation:text})};
     const old=sent.length;await bot.enqueue(sock,m);return sent.slice(old);
   }
@@ -299,6 +299,73 @@ test('game and AI features are per user; unconfigured AI denied',async()=>{
   assert.match(reply(await f.send('.ttt')),/You are X/);
   assert.match(reply(await f.send('.move 1')),/Your turn/);
   assert.match(reply(await f.send('.move 1',{from:admin})),/Start a game/);
+});
+test('arithmetic quiz uses selectable difficulty, existing answer flow, and XP',async()=>{
+  const f=fixture();
+  assert.match(reply(await f.send('.math medium')),/2 × 2/);
+  assert.match(reply(await f.send('.answer 4')),/Correct/);
+  assert.match(reply(await f.send('.rank')),/XP 5/);
+  assert.match(reply(await f.send('.math hard')),/\(3 × 3\) − 2/);
+  assert.match(reply(await f.send('.answer 7')),/Correct/);
+});
+test('registration only shares opted-in nickname and XP in the current group',async()=>{
+  const f=fixture();await f.store.setGroup(group,{enabled:true});
+  await f.send('.register SkyPlayer',{from:guest});
+  assert.match(reply(await f.send('.leaderboard',{from:admin,chat:group})),/SkyPlayer/);
+  assert.doesNotMatch(reply(await f.send('.leaderboard',{from:admin,chat:group})),/234100/);
+  await f.send('.unregister',{from:guest});
+  assert.match(reply(await f.send('.leaderboard',{from:admin,chat:group})),/No opted-in/);
+  assert.match(reply(await f.send('.register 2341234567',{from:guest})),/Choose a nickname/);
+});
+test('virtual pet costs coins, training is rate limited, and pet is per player',async()=>{
+  const f=fixture();
+  await f.send('.daily');
+  assert.match(reply(await f.send('.adopt fox')),/adopted/);
+  assert.match(reply(await f.send('.trainpet')),/\+10 pet XP/);
+  assert.match(reply(await f.send('.trainpet')),/rest/);
+  assert.match(reply(await f.send('.feedpet')),/100/);
+  assert.match(reply(await f.send('.pet',{from:admin})),/No pet/);
+  const state=f.store.read(s=>s.players[f.store.key('player',guest)]);
+  assert.equal(state.coins,20);assert.equal(state.pet.xp,10);
+});
+test('clans are group-local, voluntary and missions have a cooldown',async()=>{
+  const f=fixture();await f.store.setGroup(group,{enabled:true});await f.store.setGroup('99@g.us',{enabled:true});
+  assert.match(reply(await f.send('.clan create Sky',{chat:group,from:admin})),/Clan created/);
+  assert.match(reply(await f.send('.clan join Sky',{chat:group,from:guest})),/joined/);
+  assert.match(reply(await f.send('.clan join Sky',{chat:'99@g.us',from:guest})),/not found/);
+  assert.match(reply(await f.send('.clan mission',{chat:group,from:guest})),/\+12 shared XP/);
+  assert.match(reply(await f.send('.clan mission',{chat:group,from:guest})),/30 minutes/);
+  assert.match(reply(await f.send('.clan status',{chat:group,from:admin})),/Members: 2/);
+  assert.match(reply(await f.send('.clan leave',{chat:group,from:guest})),/left/);
+  assert.match(reply(await f.send('.clans',{chat:group,from:admin})),/1 members/);
+  await f.send('.clan join Sky',{chat:group,from:guest});
+  await f.bot.participants(f.sock,{id:group,action:'remove',participants:[{id:guestLid,phoneNumber:guest}]});
+  assert.match(reply(await f.send('.clans',{chat:group,from:admin})),/1 members/);
+});
+test('group locking, request counts and aliases preserve admin checks',async()=>{
+  const f=fixture();await f.store.setGroup(group,{enabled:true});
+  f.sock.groupRequestParticipantsList=async()=>[{jid:'2341000000099@s.whatsapp.net'}];
+  assert.match(reply(await f.send('.lock',{chat:group,from:guest})),/permission/);
+  assert.match(reply(await f.send('.lock',{chat:group,from:admin})),/locked/);
+  assert.match(reply(await f.send('.unmute',{chat:group,from:admin})),/opened/);
+  assert.equal(f.actions[0].setting,'locked');assert.equal(f.actions[1].setting,'not_announcement');
+  const replyText=reply(await f.send('.listrequest',{chat:group,from:admin}));
+  assert.match(replyText,/requests: 1/);assert.doesNotMatch(replyText,/234100/);
+  delete f.participants[0].admin;
+  assert.match(reply(await f.send('.unlock',{chat:group,from:admin})),/must be a group admin/);
+});
+test('join and leave require owner, exact target and explicit leave confirmation',async()=>{
+  const f=fixture();let joined=0,left=0;
+  f.sock.groupAcceptInvite=async code=>{joined++;assert.equal(code,'abcdefghijklmnopqrstuv');return group;};
+  f.sock.groupLeave=async id=>{left++;assert.equal(id,group);};
+  const owner={chat:self,from:self,fromMe:true};
+  assert.match(reply(await f.send('.join https://chat.whatsapp.com/abcdefghijklmnopqrstuv',{from:guest})),/permission/);
+  assert.match(reply(await f.send('.join https://example.com/abcdefghijklmnopqrstuv',owner)),/valid WhatsApp/);
+  assert.match(reply(await f.send('.join https://chat.whatsapp.com/abcdefghijklmnopqrstuv',owner)),/accepted/);
+  assert.equal(joined,1);
+  assert.match(reply(await f.send('.leave',{...owner,chat:group})),/leave yes/);
+  assert.equal(left,0);
+  assert.match(reply(await f.send('.left yes',{...owner,chat:group})),/Leaving/);assert.equal(left,1);
 });
 test('commands throttled after five in a rolling interval',async()=>{
   const f=fixture();for(let i=0;i<5;i++)assert.match(reply(await f.send('.ping')),/Pong/);

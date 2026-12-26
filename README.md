@@ -64,19 +64,22 @@ The menu only lists commands allowed by the current permissions and configuratio
 
 | Category | Commands |
 | --- | --- |
-| Essentials | menu/help, ping, about, owner, pair, uptime, echo, time, calc, choose, poll, afk, back, forgetme |
-| Owner | mode, settings, autoview, autoreact, add/allow, unallow/revokeaccess, allowed |
-| Group | group, toggle, moderation, setrules, rules, badwords, groupinfo, kick/remove, promote, demote, open, close, setname, setdesc, invite, revokeinvite, warn, warnings, resetwarn, delete |
-| Games | dice/roll, coin/flip, rps, quiz, answer, ttt/tictactoe, move, cancelgame |
-| RPG | profile/balance/wallet, daily, work, hunt, shop, buy, heal, inventory |
-| Media | sticker/s, image/toimage, audio/toaudio, voice, compress, download, react, save |
+| Essentials | menu/help, ping, about, owner, pair, uptime/runtime, echo, time, countdown, filesize, calc, choose, poll, afk, back, forgetme |
+| Owner | mode, settings, autoview, autoreact, add/allow, unallow/revokeaccess, allowed, join, leave/left |
+| Group | group, toggle, moderation, setrules, rules, badwords, groupinfo/ginfo, listrequest, kick/remove, promote, demote, open/unmute, close/mute, lock, unlock, setname, setdesc, invite, revokeinvite/revoke, warn, warnings, resetwarn, delete |
+| Games | dice/roll, coin/flip, rps, quiz, math, answer, ttt/tictactoe, move, cancelgame |
+| RPG | profile/balance/wallet, daily, work, hunt, shop, buy, heal, inventory, register, unregister, rank/level, leaderboard, adopt, pet, feedpet, trainpet, clan, clans |
+| Media | sticker/s, image/toimage, audio/toaudio, voice, compress, tovideo, bass, deep, fast, slow, nightcore, reverse, robot, smooth, chipmunk, crunch, normalize, hd, grayscale, brighten, blur, download, react, save |
 | AI | ai, translate, summarize, rewrite |
 
 Virtual coins and inventory have no monetary value. Games run locally.
 
+New game examples: `.math medium`, `.rank`, `.register GameName` (opt into displaying nickname/XP in current-group rankings), `.adopt cat`, `.trainpet`, and `.clan create Sky` in a group. Other players can join it with `.clan join Sky`, inspect it with `.clan status`, earn shared XP with `.clan mission`, or leave with `.clan leave`. Names and memberships are voluntary; `.unregister` opts out of rankings.
+
 ### Media and AI
 
 - Send an image with `.sticker` in the caption, or reply to an ordinary image/video with `.sticker` to make a still WebP sticker. Reply with `.image` to make a PNG, `.audio` for MP3, `.voice` for Opus, or `.compress` for a short MP4. Use media you have rights to process; FFmpeg is local. View-once media and deleted content are not recovered. Videos/audio are duration- and size-bounded; some formats may not be supported.
+- Reply to your ordinary audio/video with `.bass`, `.fast`, `.slow`, `.nightcore`, `.deep`, `.reverse`, `.robot` or other listed effects. Effects operate locally on up to 30 seconds of input and use limited audio levels. Image effects include `.hd` (sharpen/upscale, not AI restoration), `.grayscale`, `.brighten`, and `.blur`. `.tovideo` converts an ordinary still image or supported sticker/video to a short MP4. Animated WebP depends on the installed decoder.
 - For direct authorized images or PDFs only, set `DOWNLOAD_HOSTS` to exact trusted hostnames. Redirects, arbitrary/private-network hosts, archives and executables are blocked. Downloaded files are sent back without retaining them. This is not a social media scraper or a protected-content downloader.
 - AI is off by default. To use it, set `AI_ENDPOINT` (the full HTTPS chat-completions endpoint of your chosen provider), `AI_API_KEY` and `AI_MODEL` in your local environment. Only explicit command text is sent — not chat history, sessions or contacts. Tell group users that their AI prompts go to the configured provider. Do not share private data with AI commands.
 - Set `ANTI_CALL=true` to decline incoming direct call offers; `AUTO_READ=true` to mark incoming commands read; `AUTO_TYPING=true` for typing indicators. All are disabled by default. Group auto-react and auto-sticker are separately opt-in.
@@ -109,6 +112,6 @@ The Docker pairing command is interactive and exits after the session is saved; 
 - A live WhatsApp session and real account pairing have **not** been tested here; the first pairing requires your own phone and approval. AI live providers and live group actions are also not verified against WhatsApp.
 - Anita's hidden remote command payload could not be reviewed. Feature parity is based on the accessible code/configuration categories, not a verified list of all original commands. This implementation intentionally excludes deleted/view-once recovery, covert monitoring, bulk unsolicited messaging, invasive contact scraping, arbitrary code or shell commands, and unlicensed media scraping. Automatic status viewing is opt-in; no automatic status reactions, automated NSFW classifier, or external social-platform downloader is implemented.
 
-Read the [cloud deployment guide](docs/cloud-deployment.md), [legacy execution audit](docs/anita-loader-audit.md), [feature coverage](docs/feature-coverage.md), and [security notes](docs/security.md). The historical public ZIP on the previous default branch still needs separate credential revocation and privacy cleanup; deleting it at this branch's tip does not erase Git history.
+Read the [cloud deployment guide](docs/cloud-deployment.md), [legacy V5 execution audit](docs/anita-loader-audit.md), [V4 static audit and compatibility matrix](docs/anita-v4-audit.md), [feature coverage](docs/feature-coverage.md), and [security notes](docs/security.md). The historical public ZIP on the previous default branch still needs separate credential revocation and privacy cleanup; deleting it at this branch's tip does not erase Git history.
 
 License: Apache-2.0 for the newly implemented project. Third-party libraries retain their own licenses.

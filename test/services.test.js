@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
 import { spawnSync } from 'node:child_process';
 import { readConfig } from '../src/config.js';
-import { collect,detect,ffmpegConvert } from '../src/services/media.js';
+import { collect,detect,ffmpegConvert,audioEffects,imageEffects } from '../src/services/media.js';
 import { publicIPv4,validateDownload } from '../src/services/download.js';
 import { askAI } from '../src/services/ai.js';
 import { createPairing } from '../src/transport/pairing.js';
@@ -84,6 +84,26 @@ test('real FFmpeg converts synthetic audio and a short video with bounded output
   const video=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color=c=blue:s=32x32:d=0.5','-c:v','libx264','-threads','1','-movflags','frag_keyframe+empty_moov','-f','mp4','pipe:1']);
   assert.equal(video.status,0,video.stderr?.toString());
   const output=await ffmpegConvert(video.stdout,'compress',config);assert.equal(detect(output),'mp4');
+});
+test('all new fixed audio and image effects render valid local media',async t=>{
+  if(spawnSync('ffmpeg',['-version'],{stdio:'ignore'}).status!==0)return t.skip('FFmpeg unavailable');
+  const config=readConfig({});
+  const tone=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','sine=frequency=440:duration=0.25','-c:a','pcm_s16le','-f','wav','pipe:1']);
+  assert.equal(tone.status,0,tone.stderr.toString());
+  for(const name of Object.keys(audioEffects)){
+    const output=await ffmpegConvert(tone.stdout,name,config);
+    assert.equal(detect(output),'mp3',name);
+    assert.ok(output.length>128&&output.length<config.maxMedia,name);
+  }
+  const picture=spawnSync('ffmpeg',['-hide_banner','-loglevel','error','-f','lavfi','-i','color=c=blue:s=64x64','-frames:v','1','-threads','1','-c:v','png','-f','image2pipe','pipe:1']);
+  assert.equal(picture.status,0,picture.stderr.toString());
+  for(const name of Object.keys(imageEffects)){
+    const output=await ffmpegConvert(picture.stdout,name,config);
+    assert.equal(detect(output),'png',name);assert.ok(output.length<config.maxMedia,name);
+  }
+  const output=await ffmpegConvert(picture.stdout,'tovideo',config);assert.equal(detect(output),'mp4');
+  const sticker=await ffmpegConvert(picture.stdout,'sticker',config);
+  assert.equal(detect(await ffmpegConvert(sticker,'tovideo',config)),'mp4');
 });
 test('pairing page uses safe configured branding instead of fixed Anita/Sammie text',async()=>{
   const server=await startPairWeb({controller:{status:()=>({phase:'waiting'})},port:0,brandName:'My <Bot> & Co'});

@@ -58,6 +58,15 @@ function makeStore(state, flush) {
         return enabled?'granted':'removed';
       });
     },
+    async removeClanMembership(groupId,ids){
+      const clanKey=key('clan-group',groupId),members=ids.map(id=>key('clan-member',groupId,id));
+      if(!state.clans?.[clanKey]?.some(c=>members.some(k=>Object.hasOwn(c.members,k))))return;
+      await update(s=>{
+        const list=s.clans?.[clanKey]||[];
+        for(const clan of list)for(const member of members)delete clan.members[member];
+        s.clans[clanKey]=list.filter(clan=>Object.keys(clan.members).length);
+      });
+    },
     async player(id, fn) {
       return update(s => {
         const k=key('player',id);
@@ -69,7 +78,14 @@ function makeStore(state, flush) {
       return update(s => {
         delete s.players[key('player',id)];
         // Erase AFK and warnings for this chat; records in other groups need that group's identifier.
-        if(groupId){delete s.afk[key('afk',groupId,id)];delete s.warnings[key('warn',groupId,id)];}
+        if(groupId){
+          delete s.afk[key('afk',groupId,id)];delete s.warnings[key('warn',groupId,id)];
+          const clanKey=key('clan-group',groupId),memberKey=key('clan-member',groupId,id);
+          if(s.clans?.[clanKey]){
+            for(const clan of s.clans[clanKey])delete clan.members[memberKey];
+            s.clans[clanKey]=s.clans[clanKey].filter(clan=>Object.keys(clan.members).length);
+          }
+        }
         return true;
       });
     }

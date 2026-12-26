@@ -1,4 +1,4 @@
-import { ffmpegConvert, detect } from '../services/media.js';
+import { ffmpegConvert, detect, audioEffects, imageEffects } from '../services/media.js';
 import { downloadAllowed } from '../services/download.js';
 import { normalizeJid, matches } from '../identity.js';
 
@@ -9,15 +9,31 @@ export function registerMedia(add) {
     image: {input:['image','video','sticker'],out:b=>({image:b,caption:'Converted image'})},
     audio: {input:['audio','video'],out:b=>({audio:b,mimetype:'audio/mpeg'})},
     voice: {input:['audio','video'],out:b=>({audio:b,mimetype:'audio/ogg; codecs=opus',ptt:true})},
-    compress: {input:['video'],out:b=>({video:b,caption:'Compressed video'})}
+    compress: {input:['video'],out:b=>({video:b,caption:'Compressed video'})},
+    tovideo: {input:['image','sticker','video'],out:b=>({video:b,caption:'Converted video'})}
   };
-  for(const [name,description] of [['sticker','Make a sticker from attached/quoted media'],['image','Convert sticker or media to image'],['audio','Extract audio from your attached media'],['voice','Convert your audio to voice note'],['compress','Compress a short video']]){
+  for(const [name,description] of [['sticker','Make a sticker from attached/quoted media'],['image','Convert sticker or media to image'],['audio','Extract audio from your attached media'],['voice','Convert your audio to voice note'],['compress','Compress a short video'],['tovideo','Convert ordinary sticker/image to short video']]){
     a(name,description,async ctx=>{
       const media=ctx.media;
       if(!media||!types[name].input.includes(media.kind))return ctx.reply('Attach supported media or reply to a normal media message. View-once and deleted messages are not processed.');
       const out=await ctx.withMedia(async()=>ffmpegConvert(await ctx.readMedia(media),name,ctx.config));
       return ctx.send(types[name].out(out));
-    },{aliases:name==='sticker'?['s','stiker']:name==='image'?['toimage']:name==='audio'?['toaudio','tomp3']:[]});
+    },{aliases:name==='sticker'?['s','stiker']:name==='image'?['toimage','toimg']:name==='audio'?['toaudio','tomp3']:name==='voice'?['tovn','toptt']:[]});
+  }
+  const descriptions={bass:'Bass boost',deep:'Lower pitch',fast:'Speed up',slow:'Slow down',nightcore:'Higher pitch and tempo',reverse:'Reverse audio',robot:'Robot effect',smooth:'Gentle low-pass filter',chipmunk:'High-pitch effect',crunch:'Gentle lo-fi effect',normalize:'Normalize audio level',hd:'Sharpen and upscale (not AI restoration)',grayscale:'Black and white',brighten:'Brighten image',blur:'Blur image'};
+  for(const name of Object.keys(audioEffects)){
+    a(name,descriptions[name]+' on attached/quoted audio',async ctx=>{
+      if(!ctx.media||!['audio','video'].includes(ctx.media.kind))return ctx.reply('Reply to ordinary audio or video you have permission to edit.');
+      const audio=await ctx.withMedia(async()=>ffmpegConvert(await ctx.readMedia(ctx.media),name,ctx.config));
+      return ctx.send({audio,mimetype:'audio/mpeg'});
+    },{aliases:name==='deep'?['fat']:name==='chipmunk'?['tupai']:name==='crunch'?['blown']:[]});
+  }
+  for(const name of Object.keys(imageEffects)){
+    a(name,descriptions[name],async ctx=>{
+      if(!ctx.media||!['image','sticker'].includes(ctx.media.kind))return ctx.reply('Attach or reply to an ordinary image.');
+      const image=await ctx.withMedia(async()=>ffmpegConvert(await ctx.readMedia(ctx.media),name,ctx.config));
+      return ctx.send({image,caption:descriptions[name]});
+    },{aliases:name==='hd'?['hdr']:[]});
   }
   a('download','Fetch an authorized direct image or PDF URL',async ctx=>{
     if(!ctx.config.downloadHosts.length)return ctx.reply('Direct downloads are off. Configure authorized hosts first.');

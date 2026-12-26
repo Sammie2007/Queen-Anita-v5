@@ -1,4 +1,4 @@
-import { isAdmin, matches, participantIds } from '../identity.js';
+import { isAdmin, matches, participantIds, normalizeJid } from '../identity.js';
 const features = Object.freeze({
   welcome:'welcome', goodbye:'goodbye', antilink:'antiLink', antiinvite:'antiInvite',
   antispam:'antiSpam', antitag:'antiTag', antimedia:'antiMedia', antiswear:'antiSwear',
@@ -21,6 +21,18 @@ export function registerGroup(add) {
     await ctx.store.setGroup(ctx.chat,{enabled:ctx.args==='on',commandsPaused:ctx.args==='off'});
     return ctx.reply(ctx.args==='on'?'Group bot enabled. Moderation features are individually opt-in.':'Group bot paused; commands and automation stop until a group admin enables it.');
   });
+  a('join','Join one group by invitation in your self-chat',async ctx=>{
+    if(ctx.group||!matches([normalizeJid(ctx.chat)],ctx.ownIds))return ctx.reply('Use this owner-only command in your own self-chat.');
+    const invite=/^https:\/\/chat\.whatsapp\.com\/([A-Za-z0-9]{22})$/.exec(ctx.args);
+    if(!invite)return ctx.reply('Provide one valid WhatsApp group invite link that you are authorized to use.');
+    const joined=await ctx.sock.groupAcceptInvite(invite[1]);
+    return ctx.reply(joined?'Group invitation accepted.':'WhatsApp did not confirm joining; check the invitation in WhatsApp.');
+  },{role:'owner',category:'Owner'});
+  a('leave','Leave this group after explicit confirmation',async ctx=>{
+    if(!ctx.group||ctx.args!=='yes')return ctx.reply('To leave the current group, send '+ctx.config.prefix+'leave yes in that group.');
+    await ctx.reply('Confirmed. Leaving this group now.');
+    await ctx.sock.groupLeave(ctx.chat);
+  },{role:'owner',category:'Owner',aliases:['left']});
   for(const [name,enabled,description] of [['add',true,'Allow one group member to use commands'],['unallow',false,'Revoke one member’s command access']]){
     a(name,description,async ctx=>{
       if(!ctx.group)return ctx.reply('Use '+ctx.config.prefix+name+' in the group where you want to change access.');
@@ -67,7 +79,13 @@ export function registerGroup(add) {
     if(!words.length||words.length>30||words.some(w=>w.length<2||w.length>30))return ctx.reply('Provide up to 30 words separated by | (2–30 characters each).');
     await ctx.store.setGroup(ctx.chat,{bannedWords:words});return ctx.reply('Saved '+words.length+' filtered words. Use toggle antiswear on to activate.');
   });
-  a('groupinfo','Show group information',ctx=>ctx.reply('Group: '+(ctx.meta?.subject||'Unknown')+'\nMembers: '+(ctx.meta?.participants?.length||0)+'\nAdmins: '+(ctx.meta?.participants?.filter(isAdmin).length||0)),{role:'group'});
+  a('groupinfo','Show current group information',ctx=>ctx.reply('Group: '+(ctx.meta?.subject||'Unknown')+'\nMembers: '+(ctx.meta?.participants?.length||0)+'\nAdmins: '+(ctx.meta?.participants?.filter(isAdmin).length||0)),{role:'group',aliases:['ginfo']});
+  a('listrequest','Count pending join requests for admin review',async ctx=>{
+    if(!await mustBotAdmin(ctx))return;
+    const requests=await ctx.sock.groupRequestParticipantsList(ctx.chat);
+    if(!Array.isArray(requests))return ctx.reply('WhatsApp did not return the pending requests.');
+    return ctx.reply('Pending group join requests: '+requests.length+'. Review and approve or reject people individually in WhatsApp.');
+  },{aliases:['requestjoin']});
   for(const [name,action] of [['kick','remove'],['promote','promote'],['demote','demote']]){
     a(name,name==='kick'?'Remove one mentioned member':name+' one mentioned member',async ctx=>{
       if(!await mustBotAdmin(ctx))return;
@@ -81,27 +99,32 @@ export function registerGroup(add) {
       return ctx.reply('Group action completed: '+name+'.');
     },{aliases:name==='kick'?['remove']:[]});
   }
-  for(const [name,setting] of [['open','not_announcement'],['close','announcement']]){
-    a(name,name==='open'?'Allow members to send messages':'Only admins may send messages',async ctx=>{
+  for(const [name,setting,description,confirmation,aliases] of [
+    ['open','not_announcement','Allow members to send messages','Group opened.',['unmute']],
+    ['close','announcement','Only admins may send messages','Group closed to non-admin messages.',['mute']],
+    ['lock','locked','Only admins may change group settings','Group settings locked to admins.',[]],
+    ['unlock','unlocked','Allow group members to change settings','Group settings unlocked.',[]]
+  ]){
+    a(name,description,async ctx=>{
       if(!await mustBotAdmin(ctx))return;
-      await ctx.sock.groupSettingUpdate(ctx.chat,setting);return ctx.reply(name==='open'?'Group opened.':'Group closed to non-admin messages.');
-    });
+      await ctx.sock.groupSettingUpdate(ctx.chat,setting);return ctx.reply(confirmation);
+    },{aliases});
   }
   a('setname','Change group name',async ctx=>{
     if(!await mustBotAdmin(ctx))return;if(!ctx.args||ctx.args.length>80)return ctx.reply('Enter a name up to 80 characters.');
     await ctx.sock.groupUpdateSubject(ctx.chat,ctx.args);return ctx.reply('Group name updated.');
-  });
+  },{aliases:['setgname','gname']});
   a('setdesc','Change group description',async ctx=>{
     if(!await mustBotAdmin(ctx))return;if(ctx.args.length>500)return ctx.reply('Description is limited to 500 characters.');
     await ctx.sock.groupUpdateDescription(ctx.chat,ctx.args);return ctx.reply('Group description updated.');
-  });
+  },{aliases:['setgdesc','gdesc']});
   a('invite','Get current group invite link',async ctx=>{
     if(!await mustBotAdmin(ctx))return;
     const code=await ctx.sock.groupInviteCode(ctx.chat);return ctx.reply('Share only with people invited by group admins: https://chat.whatsapp.com/'+code);
   });
   a('revokeinvite','Reset the group invite link',async ctx=>{
     if(!await mustBotAdmin(ctx))return;await ctx.sock.groupRevokeInvite(ctx.chat);return ctx.reply('Previous invite link revoked.');
-  });
+  },{aliases:['revoke']});
   a('warn','Warn one mentioned member',async ctx=>{
     const p=await targetFor(ctx);if(!p)return;
     if(isAdmin(p))return ctx.reply('Warnings are for non-admin members.');
@@ -120,5 +143,5 @@ export function registerGroup(add) {
     if(!await mustBotAdmin(ctx))return;const key=ctx.quotedKey;
     if(!key?.id||!key.participant||!ctx.targetFromQuote())return ctx.reply('Reply directly to a message by a current group member.');
     await ctx.sock.sendMessage(ctx.chat,{delete:key});return ctx.reply('Moderation deletion requested.');
-  },{aliases:['del']});
+  },{aliases:['del','dlt']});
 }

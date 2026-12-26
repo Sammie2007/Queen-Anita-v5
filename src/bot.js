@@ -155,6 +155,7 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
       for(const member of event.participants||[]){
         const ids=typeof member==='string'?identities(member):participantIds(member||{});
         if(store.hasGroupAccess(chat,ids))await store.setGroupAccess(chat,ids,false);
+        await store.removeClanMembership(chat,ids);
       }
     }
     const prefs=store.group(chat);if(mode()!=='public'||!prefs.enabled||prefs.commandsPaused)return;

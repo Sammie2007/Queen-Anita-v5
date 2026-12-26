@@ -26,7 +26,18 @@ export function registerCore(add) {
   a('about','Bot information',ctx=>ctx.reply(ctx.config.name+' v1.0 · Original by '+ctx.config.ownerName+'\nNo third-party code loader.'));
   a('owner','Show owner name',ctx=>ctx.reply('Owner: '+ctx.config.ownerName));
   a('pair','Private setup instructions for your own bot',ctx=>ctx.reply('Set up your own private Sammie-MD instance using the clean project guide:\nhttps://github.com/Sammie2007/Queen-Anita-v5/tree/security/clean-starter#quick-start--linux-windows-macos-or-android-termux\nRun npm run pair on your own device and approve linking in your own WhatsApp. Do not send your number, linking code, or session in this chat. This command does not link accounts.'));
-  a('uptime','Show runtime uptime',ctx=>ctx.reply('Uptime: '+Math.floor(process.uptime()/60)+' min '+Math.floor(process.uptime()%60)+' sec'));
+  a('uptime','Show runtime uptime',ctx=>ctx.reply('Uptime: '+Math.floor(process.uptime()/60)+' min '+Math.floor(process.uptime()%60)+' sec'),{aliases:['runtime']});
+  a('countdown','Time remaining until a specified ISO date',ctx=>{
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(ctx.args))return ctx.reply('Use '+ctx.config.prefix+'countdown YYYY-MM-DD (UTC).');
+    const date=new Date(ctx.args+'T00:00:00Z');
+    if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==ctx.args)return ctx.reply('Enter a valid date.');
+    const minutes=Math.floor((date.getTime()-ctx.now)/60000);
+    return ctx.reply(minutes<0?'That date has passed.':Math.floor(minutes/1440)+' days, '+Math.floor(minutes%1440/60)+' hours, '+minutes%60+' minutes remaining (UTC).');
+  });
+  a('filesize','Read the reported size of ordinary attached/quoted media',ctx=>{
+    const bytes=Number(ctx.media?.message?.fileLength?.toString?.());
+    return ctx.reply(Number.isSafeInteger(bytes)&&bytes>=0?'Reported file size: '+bytes.toLocaleString('en-US')+' bytes ('+(bytes/1048576).toFixed(2)+' MiB).':'Attach or reply to media with a reported size.');
+  });
   a('echo','Repeat your text',ctx=>ctx.reply(ctx.args?ctx.args.slice(0,500):'Usage: '+ctx.config.prefix+'echo <text>'));
   a('time','Local date and time',ctx=>ctx.reply(new Intl.DateTimeFormat('en-NG',{timeZone:ctx.config.timeZone,dateStyle:'full',timeStyle:'short'}).format(new Date())));
   a('calc','Calculate two numbers',ctx=>{
@@ -52,7 +63,7 @@ export function registerCore(add) {
     return ctx.reply('Away mode enabled for this chat. Send .back to clear it.'.replace('.back',ctx.config.prefix+'back'));
   });
   a('back','Clear away mode',async ctx=>{await ctx.store.update(s=>{delete s.afk[ctx.store.key('afk',ctx.chat,ctx.sender)]});return ctx.reply('Welcome back!');});
-  a('forgetme','Erase your bot profile and this chat’s records',async ctx=>{await ctx.store.forget(ctx.sender,ctx.chat);return ctx.reply('Removed your saved game profile and your away/warning records for this chat.');});
+  a('forgetme','Erase your bot profile and this chat’s records',async ctx=>{await ctx.store.forget(ctx.sender,ctx.chat);return ctx.reply('Removed your saved game profile, clan membership and away/warning records for this chat.');});
   a('mode','Set private or public mode',async ctx=>{
     if(!['private','public'].includes(ctx.args))return ctx.reply('Usage: '+ctx.config.prefix+'mode private|public');
     await ctx.store.update(s=>{s.mode=ctx.args});return ctx.reply('Bot mode: '+ctx.args+'. In private mode, only the owner and explicitly allowed group members can use commands. Group automation remains opt-in.');

@@ -11,6 +11,6 @@ test('pinned Baileys SDK exposes required operations and creates an idle SQLite-
     auth=await lib.useSqliteAuthState({dbPath:path.join(dir,'auth.db'),driver:'node:sqlite'});
     sock=lib.default({auth:auth.state,autoConnect:false,logger,markOnlineOnConnect:false,syncFullHistory:false,shouldSyncHistoryMessage:()=>false,getMessage:async()=>undefined,generateHighQualityLinkPreview:false,browser:lib.Browsers.ubuntu('Sammie-MD')});
     assert.equal(sock.status,'idle');assert.ok(auth.state.creds);assert.equal(Boolean(auth.state.creds.account),false);
-    for(const method of ['connect','disconnect','destroy','sendMessage','requestPairingCode','groupMetadata','groupParticipantsUpdate','groupSettingUpdate','groupUpdateSubject','groupUpdateDescription','groupInviteCode','groupRevokeInvite','downloadContentFromMessage','rejectCall','readMessages','sendPresenceUpdate'])assert.equal(typeof sock[method],'function',method);
+    for(const method of ['connect','disconnect','destroy','sendMessage','requestPairingCode','groupMetadata','groupParticipantsUpdate','groupSettingUpdate','groupUpdateSubject','groupUpdateDescription','groupInviteCode','groupRevokeInvite','groupAcceptInvite','groupLeave','groupRequestParticipantsList','downloadContentFromMessage','rejectCall','readMessages','sendPresenceUpdate'])assert.equal(typeof sock[method],'function',method);
   }finally{await sock?.destroy?.();await auth?.close?.();await rm(dir,{recursive:true,force:true});}
 });

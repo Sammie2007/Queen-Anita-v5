@@ -23,6 +23,19 @@ export function registerFun(add){
     ctx.games.quiz.set(key,{answer:q[1],expires:ctx.now+120000});
     return ctx.reply(q[0]+'\nUse '+ctx.config.prefix+'answer <answer> within 2 minutes.');
   });
+  a('math','Start an arithmetic quiz: easy, medium, hard',ctx=>{
+    const mode=ctx.args.toLowerCase()||'easy';
+    if(!['easy','medium','hard'].includes(mode))return ctx.reply('Use '+ctx.config.prefix+'math easy|medium|hard.');
+    const n=(lo,hi)=>lo+Math.floor(ctx.random()*(hi-lo+1));
+    let x,y,answer,question;
+    if(mode==='easy'){x=n(2,30);y=n(1,30);answer=x+y;question=x+' + '+y;}
+    else if(mode==='medium'){x=n(2,20);y=n(2,20);answer=x*y;question=x+' × '+y;}
+    else{const a=n(3,20),b=n(3,20),c=n(2,15);answer=a*b-c;question='('+a+' × '+b+') − '+c;}
+    const key=ctx.chat+':'+ctx.sender;
+    if(ctx.games.quiz.size>=500&&!ctx.games.quiz.has(key))return ctx.reply('Quiz capacity reached; try again later.');
+    ctx.games.quiz.set(key,{answer:String(answer),expires:ctx.now+120000});
+    return ctx.reply('Solve: '+question+'\nUse '+ctx.config.prefix+'answer <number> within two minutes.');
+  });
   a('answer','Answer your active quiz',async ctx=>{
     const key=ctx.chat+':'+ctx.sender,q=ctx.games.quiz.get(key);
     if(!q||ctx.now>q.expires){ctx.games.quiz.delete(key);return ctx.reply('No active quiz. Start with '+ctx.config.prefix+'quiz.');}
@@ -52,7 +65,7 @@ export function registerFun(add){
   const r=(name,description,handler,opts={})=>a(name,description,handler,{category:'RPG',...opts});
   r('profile','Virtual game profile',async ctx=>{
     const p=await ctx.store.player(ctx.sender,p=>p);
-    return ctx.reply('Level '+(1+Math.floor(p.xp/50))+' · XP '+p.xp+'\nVirtual coins: '+p.coins+'\nHealth: '+p.health+'/100');
+    return ctx.reply((p.nickname?'Player: '+p.nickname+'\n':'')+'Level '+(1+Math.floor(p.xp/50))+' · XP '+p.xp+'\nVirtual coins: '+p.coins+'\nHealth: '+p.health+'/100');
   },{aliases:['balance','wallet']});
   r('daily','Claim daily virtual rewards',async ctx=>{
     const result=await ctx.store.player(ctx.sender,p=>{
