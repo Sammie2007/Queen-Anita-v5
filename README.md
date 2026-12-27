@@ -60,7 +60,9 @@ Notify members before enabling monitoring or automatic actions. The linked accou
 
 ## Commands and features
 
-The menu only lists commands allowed by the current permissions and configuration. Use `.menu 1` or `.menu sports` for a category, `.menu owner 2` for another page, `.find sticker` to search, `.help ping` for a command, and `.menu all` for a compact paginated list. See [media Space, status controls and Heretic](docs/media-and-heretic.md) and [expanded commands and provider setup](docs/command-expansion.md) for the newer commands, optional model routes, and exact limitations.
+In your linked account’s self-chat, `.menu` and `.menu all` show the entire registry grouped by category, with one command per line. ◇ means setup is needed, ○ marks group commands and △ marks group admin commands. Other chats only show permitted, configured commands. With the default dot prefix you can also use `#MENU` and other registered # commands in self-chat. Custom prefixes still take precedence.
+
+Use `.menu index` for a short numbered index, `.menu 1` or `.menu sports` for a single section, `.menu owner 2` for a page of descriptions, `.find sticker` to search and `.help ping` for command details and aliases. See [media Space, status controls and Heretic](docs/media-and-heretic.md) and [expanded commands and provider setup](docs/command-expansion.md) for the newer commands, optional model routes, and exact limitations.
 
 | Category | Commands |
 | --- | --- |

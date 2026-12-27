@@ -64,8 +64,12 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
     let who=identify(key,ownIds,config);
     if(!who.id)return;
     const group=isGroup(chat),prefs=group?store.group(chat):null;
-    const isCommand=msg.text.startsWith(current.prefix);
-    const body=isCommand?msg.text.slice(current.prefix.length).trim():'';
+    // Keep ordinary hashtags in conversations and groups out of the command parser.
+    const selfChat=who.owner&&!group&&matches(identities(chat,key.remoteJidAlt),ownIds);
+    const hashShortcut=selfChat&&current.prefix==='.';
+    const hashName=hashShortcut&&/^#([a-z0-9]+)(?:\s|$)/i.exec(msg.text)?.[1]?.toLowerCase();
+    const prefix=hashName&&registry.has(hashName)?'#':current.prefix;
+    const body=msg.text.startsWith(prefix)?msg.text.slice(prefix.length).trim():'';
     const cmdMatch=/^([^\s]+)(?:\s+([\s\S]*))?$/u.exec(body);
     const cmd=cmdMatch?.[1]?.toLowerCase()||'',args=cmdMatch?.[2]?.trim()||'';
     const publicMode=mode()==='public';
@@ -90,15 +94,16 @@ export function createBot({config=readConfig({}),store=memoryStore(),now=Date.no
     // may always use the group switch, but cannot grant owner-only permissions.
     const groupControl=group&&entry?.name==='group'&&(admin||who.owner||granted||publicMode);
     if(group&&cmd&&!groupControl&&(prefs.commandsPaused||!(who.owner||granted||publicMode&&prefs.enabled)))return;
+    const startsCommand=value=>value?.startsWith(current.prefix)||(hashShortcut&&value?.startsWith('#'));
     const send=async content=>{
-      if(content.text?.startsWith(current.prefix))content={...content,text:'↳ '+content.text};
-      if(content.caption?.startsWith(current.prefix))content={...content,caption:'↳ '+content.caption};
+      if(startsCommand(content.text))content={...content,text:'↳ '+content.text};
+      if(startsCommand(content.caption))content={...content,caption:'↳ '+content.caption};
       const sent=await sock.sendMessage(chat,content);
       if(sent?.key?.id)messageIds.set(chat+':'+sent.key.id,true,now());
       return sent;
     };
     const reply=text=>send({text:String(text).slice(0,7000)});
-    const ctx={config:current,store,canonical,chat,group,groupEnabled:group&&prefs.enabled&&!prefs.commandsPaused,meta,sock,owner:who.owner,granted,ownIds,admin,botAdmin,sender:who.id,now:now(),random,fetcher,games,withMedia,withAI,send,reply,...msg,args,cmd,
+    const ctx={config:current,store,canonical,chat,group,groupEnabled:group&&prefs.enabled&&!prefs.commandsPaused,meta,sock,owner:who.owner,granted,ownIds,admin,botAdmin,sender:who.id,now:now(),random,fetcher,games,withMedia,withAI,send,reply,...msg,args,cmd,selfChat,
       targetFromQuote:()=>msg.quotedSender?findParticipant(meta?.participants,[msg.quotedSender]):null,
       target:()=>msg.mentions.length===1?findParticipant(meta?.participants,msg.mentions):msg.mentions.length===0&&msg.quotedSender?findParticipant(meta?.participants,[msg.quotedSender]):null,
       async readMedia(media){

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createBot } from '../src/bot.js';
 import { createRegistry } from '../src/commands/index.js';
 import { menu } from '../src/commands/core.js';
 import { readConfig } from '../src/config.js';
@@ -14,24 +15,24 @@ function game(state,score='1',team='Chelsea'){
   const competitors=[{homeAway:'away',team:{displayName:team},score},{homeAway:'home',team:{displayName:'Test FC'},score:'0'}];
   return {date:'2026-12-27T14:00Z',status:{type:{state,shortDetail:state==='in'?"33'":'FT'}},competitions:[{competitors}]};
 }
-test('home menu is short and respects credentials, role, prefix and category numbers',()=>{
-  const home=menu(ctx);
+test('compact index respects credentials, role, prefix and category numbers',()=>{
+  const home=menu(ctx,'index');
   assert.ok(home.length<550);
   assert.match(home,/01  Sports/);
   assert.equal(menu(ctx,'1'),menu(ctx,'SPORTS'));
-  assert.match(menu(ctx,'01'),/\.livesports/);
-  assert.doesNotMatch(menu({...ctx,owner:false}),/Owner/);
+  assert.match(menu(ctx,'01'),/\.LIVESPORTS/);
+  assert.doesNotMatch(menu({...ctx,owner:false}),/OWNER.*」|\.SETPREFIX/);
   assert.doesNotMatch(menu({...ctx,owner:false},'setprefix'),/Set the/);
-  assert.doesNotMatch(menu(ctx,'ai'),/\.strict/);
+  assert.doesNotMatch(menu(ctx,'ai'),/\.STRICT/);
   assert.match(menu({...ctx,config:readConfig({BOT_PREFIX:'!'})},'owner 2'),/!menu owner 3/);
 });
 test('category pages and aliases lead to a command and never mix private controls into search',()=>{
-  assert.match(menu(ctx,'find scores'),/\.livesports/);
+  assert.match(menu(ctx,'find scores'),/\.LIVESPORTS/);
   assert.match(menu(ctx,'scores'),/Live scores/);
   assert.match(menu(ctx,'owner 999'),/Choose page/);
   assert.match(menu(ctx,'all 2'),/Back/);
-  assert.doesNotMatch(menu({...ctx,owner:false},'find autostatusreact'),/\.autostatusreact/);
-  assert.match(menu({...ctx,config:readConfig({MEDIA_HF_TOKEN:'test'})},'ai images'),/\.text2img/);
+  assert.doesNotMatch(menu({...ctx,owner:false},'find autostatusreact'),/\.AUTOSTATUSREACT/);
+  assert.match(menu({...ctx,config:readConfig({MEDIA_HF_TOKEN:'test'})},'ai images'),/\.TEXT2IMG/);
 });
 test('empty .livesports uses the local calendar and sorts live first with correct home order',async()=>{
   let requests=0;
@@ -71,4 +72,44 @@ test('lookups safely encode search text and reject unapproved hosts',async()=>{
   assert.match(await run('fx','2 USD NGN',{rate:100,base:'USD',quote:'NGN',date:'2026-12-25'}),/200 NGN/);
   assert.match(await run('fx','bad input'),/Try .fx/);
   assert.match(await run('movie','Inception',{search:[{label:'Inception',id:'Q1',description:'2010 film'}]}),/wiki\/Q1/);
+});
+
+test('personal catalog lists every registered name once, including unconfigured and group commands',()=>{
+  const personal={...ctx,selfChat:true};
+  const full=menu(personal);
+  const names=full.split('\n').filter(s=>s.startsWith('├✵ ')).map(s=>s.split(' ')[1].slice(1).toLowerCase());
+  assert.deepEqual(names.sort(),canonical.map(c=>c.name).sort());
+  assert.equal(full,menu(personal,'all'));
+  assert.ok(full.length<7000);
+  assert.match(full,/┌ ❏「\*AI IMAGE GEN\*」✵/);
+  assert.match(full,/├✵ #PONY ◇/);
+  assert.match(full,/├✵ #KICK △/);
+  assert.match(full,/├✵ #LEADERBOARD ○/);
+  assert.match(menu(personal,'ai image gen'),/#DREAMSHAPER/);
+  assert.doesNotMatch(menu({...personal,owner:false}),/PONY|KICK|SETPREFIX/);
+  assert.doesNotMatch(menu({...personal,group:true,admin:false}),/PONY|KICK/);
+});
+
+test('hash shortcuts work in self-chat, without enabling group hashtags or inactive providers',async()=>{
+  const me='10000000000@s.whatsapp.net';
+  const out=[];
+  const sock={user:{id:me,lid:'222@lid'},async sendMessage(jid,item){if(item.text)out.push(item.text);}};
+  let i=0;
+  const send=async(bot,text,remoteJid=me,fromMe=true)=>{
+    out.length=0;
+    await bot.enqueue(sock,{key:{id:'test-'+(++i),fromMe,remoteJid},message:{conversation:text}});
+    return out[0];
+  };
+  const b=createBot({config:readConfig({BOT_MODE:'public'})});
+  assert.match(await send(b,'#MENU','222@lid'),/├✵ #PONY ◇/);
+  assert.match(await send(b,'#PING'),/Pong/);
+  assert.match(await send(b,'.ping'),/Pong/);
+  assert.match(await send(b,'#PONY'),/not configured/);
+  assert.equal(await send(b,'#ordinarytag'),undefined);
+  assert.equal(await send(b,'#PING','12345678901@s.whatsapp.net',false),undefined);
+  assert.equal(await send(b,'#PING','12345678901@s.whatsapp.net',true),undefined);
+  assert.match(await send(b,'#echo #PING'),/^↳ #PING/);
+  const custom=createBot({config:readConfig({BOT_PREFIX:'!'})});
+  assert.equal(await send(custom,'#PING'),undefined);
+  assert.match(await send(custom,'!MENU'),/├✵ !PING/);
 });
