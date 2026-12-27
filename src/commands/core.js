@@ -1,3 +1,4 @@
+import { renderMenu } from './menu.js';
 import { accountPrefs } from '../store.js';
 export function allowed(c,ctx) {
   if (c.enabled && !c.enabled(ctx)) return false;
@@ -7,23 +8,12 @@ export function allowed(c,ctx) {
   return true;
 }
 export function menu(ctx, category = '') {
-  const list=ctx.canonical.filter(c=>allowed(c,ctx) && (!category || c.category.toLowerCase()===category.toLowerCase()));
-  const sections = [...new Set(list.map(c=>c.category))];
-  return [
-    '╭─── ✦ '+ctx.config.name+' ✦ ───╮',
-    '  Your WhatsApp companion',
-    '  Owner: '+ctx.config.ownerName+' · Prefix: '+ctx.config.prefix,
-    '  Mode: '+(ctx.store.read(s=>s.mode)||ctx.config.mode),
-    '  Available: '+list.length+' · Registered: '+ctx.canonical.length,
-    '  Details: '+ctx.config.prefix+'menu <category>',
-    '╰────────────────────╯',
-    ...sections.flatMap(s=>['\n▸ '+s.toUpperCase(),...(category?list.filter(c=>c.category===s).map(c=>'  '+ctx.config.prefix+c.name+' — '+c.description):[list.filter(c=>c.category===s).map(c=>ctx.config.prefix+c.name).join('  ')])]),
-    ...(list.length?[]:['No commands in that category.'])
-  ].join('\n');
+  return renderMenu(ctx,ctx.canonical.filter(c=>allowed(c,ctx)),category);
 }
 export function registerCore(add) {
   const a=(name,description,handler,opts={})=>add({name,description,handler,category:'Essentials',...opts});
   a('menu','Show available commands',ctx=>ctx.reply(menu(ctx,ctx.args)),{aliases:['help','commands']});
+  a('find','Search available commands by name or purpose',ctx=>ctx.reply(ctx.args.trim()?menu(ctx,'find '+ctx.args.slice(0,70)):'Try '+ctx.config.prefix+'find sticker'));
   a('ping','Check responsiveness',ctx=>ctx.reply('Pong! 🟢'));
   a('about','Bot information',ctx=>ctx.reply(ctx.config.name+' v1.0 · Original by '+ctx.config.ownerName+'\nNo third-party code loader.'));
   a('owner','Show owner name',ctx=>ctx.reply('Owner: '+ctx.config.ownerName));

@@ -1,8 +1,12 @@
+import { registerExplore } from './explore.js';
+import { registerSports } from './sports.js';
 import { publicJson, serviceUrl } from '../services/public-data.js';
 const repoPattern=/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/;
 const line=(s,n=400)=>typeof s==='string'?s.replace(/[\p{Cc}\p{Cf}]/gu,' ').slice(0,n):'';
 const query=ctx=>ctx.args.trim().slice(0,120);
 export function registerSearch(add){
+ registerSports(add);
+ registerExplore(add);
  const a=(name,description,handler,opts={})=>add({name,description,handler,category:'Search',...opts});
  const get=(ctx,url)=>ctx.withAI(()=>publicJson(url,ctx.fetcher));
  const shortenHosts=new Set(['github.com','huggingface.co','en.wikipedia.org','www.wikipedia.org','www.npmjs.com','open-meteo.com','www.youtube.com','youtu.be']);
@@ -10,14 +14,12 @@ export function registerSearch(add){
    google:['Google','https://www.google.com/search?q='],
    ytsearch:['YouTube search','https://www.youtube.com/results?search_query='],
    pinterest:['Pinterest search','https://www.pinterest.com/search/pins/?q='],
-   movie:['Movie information search','https://www.imdb.com/find/?q='],
-   livesports:['Sports results search','https://www.google.com/search?q='],
    play:['Find music legally on YouTube','https://www.youtube.com/results?search_query='],
    spotify:['Spotify search','https://open.spotify.com/search/'],
    video:['Find videos on YouTube','https://www.youtube.com/results?search_query='],
    lyrics:['Find official lyrics or licensed lyrics pages','https://www.google.com/search?q=']
  };
- for(const [name,[label,base]] of Object.entries(searchLinks))a(name,label+' (link, not a download)',ctx=>ctx.reply(query(ctx)?label+':\n'+base+encodeURIComponent(query(ctx)+(name==='lyrics'?' official lyrics':name==='livesports'?' live sports results':'')):'Enter a search term.'));
+ for(const [name,[label,base]] of Object.entries(searchLinks))a(name,label+' (link, not a download)',ctx=>ctx.reply(query(ctx)?label+':\n'+base+encodeURIComponent(query(ctx)+(name==='lyrics'?' official lyrics':'')):'Enter a search term.'));
  for(const [name,[label,base]] of Object.entries({scloudstalk:['Public SoundCloud profile','https://soundcloud.com/'],pinstalk:['Public Pinterest profile','https://www.pinterest.com/']})){
   a(name,label+' link (no scraping)',ctx=>ctx.reply(/^[a-zA-Z0-9_-]{1,50}$/.test(ctx.args)?label+': '+base+encodeURIComponent(ctx.args):'Enter a public username.'));
  }

@@ -60,7 +60,7 @@ Notify members before enabling monitoring or automatic actions. The linked accou
 
 ## Commands and features
 
-The menu only lists commands allowed by the current permissions and configuration. Use `.menu tools` or another category for descriptions. See [media Space, status controls and Heretic](docs/media-and-heretic.md) and [expanded commands and provider setup](docs/command-expansion.md) for the newer commands, optional model routes, and exact limitations.
+The menu only lists commands allowed by the current permissions and configuration. Use `.menu 1` or `.menu sports` for a category, `.menu owner 2` for another page, `.find sticker` to search, `.help ping` for a command, and `.menu all` for a compact paginated list. See [media Space, status controls and Heretic](docs/media-and-heretic.md) and [expanded commands and provider setup](docs/command-expansion.md) for the newer commands, optional model routes, and exact limitations.
 
 | Category | Commands |
 | --- | --- |
@@ -115,3 +115,10 @@ The Docker pairing command is interactive and exits after the session is saved; 
 Read the [cloud deployment guide](docs/cloud-deployment.md), [legacy V5 execution audit](docs/anita-loader-audit.md), [V4 static audit and compatibility matrix](docs/anita-v4-audit.md), [feature coverage](docs/feature-coverage.md), and [security notes](docs/security.md). The historical public ZIP on the previous default branch still needs separate credential revocation and privacy cleanup; deleting it at this branch's tip does not erase Git history.
 
 License: Apache-2.0 for the newly implemented project. Third-party libraries retain their own licenses.
+
+
+## Live scores and public lookups
+
+- `.livesports` lists today's football scoreboard with live matches first. Try `.livesports epl`, `.livesports nba`, `.livesports epl Chelsea`, `.leagues`, `.fixtures epl tomorrow`, `.results epl`, `.table epl` or `.sportsnews`. Use YYYY-MM-DD for a date. Match times use the bot time zone. The board shows the provider's selected games and can lag. ESPN's [community-documented endpoints](https://github.com/withqwerty/football-docs/blob/main/docs/espn/api-access.md) are unofficial and can change. A scoreboard is cached for up to 30 seconds.
+- `.menu explore` lists film, series, song, album, podcast, book, classic literature, currency, holiday, capital, vocabulary, air quality, forecast, recipe, Pokémon, GitHub and npm lookups. Try `.movie Inception`, `.book Things Fall Apart`, `.fx 100 USD NGN`, `.holidays NG`, `.forecast Lagos` and `.repos open-meteo`.
+- Public services receive the lookup term or location. Never include secrets. Music commands only provide metadata and links. Providers can rate-limit requests. No new API keys are needed. Weather data comes from [Open-Meteo](https://open-meteo.com/) and air quality data from CAMS via Open-Meteo. Review provider terms before commercial use.
