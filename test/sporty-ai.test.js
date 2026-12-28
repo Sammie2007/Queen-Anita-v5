@@ -26,6 +26,7 @@ function setup(){
       return new Response('event: complete\ndata: '+JSON.stringify([state.reply])+'\n\n');
     }
     if(options.headers.authorization)throw Error('Unexpected API credentials');
+    if(url.includes('/eng.1/scoreboard?')&&state.board)return Response.json(state.board);
     if(url.endsWith('/eng.1/standings'))return Response.json(state.stats);
     if(url.includes('/pcUpcomingEvents')){
       state.refresh++;
@@ -86,4 +87,18 @@ test('only owner self-chat and Gradio can access AI booking',async()=>{
   assert.match(await s.run('2 epl raw prompt'),/Try/);
   s.ctx.config.aiProvider='openai';assert.equal(s.available(),false);await s.run();
   assert.equal(s.hf.length,0);assert.equal(s.refresh,0);
+});
+test('fallback uses matched fixture form only for an exact league, kickoff and both teams',async()=>{
+  for(const offset of [0,3600000]){
+    const s=setup();
+    s.stats.children=[];
+    s.board={events:[{status:{type:{state:'pre'}},date:new Date(now+3600000+offset).toISOString(),competitions:[{competitors:[
+      {homeAway:'away',form:'LWWDL',team:{displayName:'Brighton & Hove Albion'}},
+      {homeAway:'home',form:'WWDDW',team:{displayName:'Arsenal'}}
+    ]}]}]};
+    s.reply='1|1|FORM';
+    const msg=await s.run();
+    if(offset){assert.doesNotMatch(msg,/confirm/);assert.equal(s.hf.length,0);}
+    else{assert.match(msg,/ESPN recent form/);assert.match(msg,/WWDDW vs away LWWDL/);assert.match(JSON.parse(s.hf[0][1].body).data[0],/Basis must be FORM/);}
+  }
 });

@@ -74,22 +74,56 @@ export function eligible(events,request,now){
 }
 const ratios=([played,points,goals,against])=>[points,goals,against].map(x=>(x/played).toFixed(2));
 function evidence(row,basis){
+  if(row.form)return 'Recent form · home '+row.home+' vs away '+row.away+' (W win, D draw, L loss)';
   const a=ratios(row.home),b=ratios(row.away);
   const idx={PTS:0,ATT:1,DEF:2}[basis];
   const label={PTS:'Points',ATT:'Goals scored',DEF:'Goals conceded',TOTAL:'Scored / conceded'}[basis];
   const value=x=>basis==='TOTAL'?x[1]+' / '+x[2]:x[idx];
   return label+' per game · home '+value(a)+' vs away '+value(b)+' ('+row.home[0]+' and '+row.away[0]+' games)';
 }
+// When a table is missing, insist on the same league, exact kickoff and both team names.
+async function formFallback(ctx,matches){
+  const boards=new Map(),forms=new Map();
+  for(const match of matches){
+    const date=new Date(match.time).toISOString().slice(0,10).replaceAll('-','');
+    const path=leagues.get(league(match))[2]+'/scoreboard?dates='+date;
+    if(!boards.has(path)&&boards.size<3){
+      boards.set(path,publicJson('https://site.api.espn.com/apis/site/v2/sports/soccer/'+path,ctx.fetcher).catch(()=>null));
+    }
+  }
+  await Promise.all([...boards].map(async ([path,promise])=>{
+    const data=await promise;
+    for(const event of data?.events||[]){
+      if(event.status?.type?.state!=='pre')continue;
+      const sides=event.competitions?.[0]?.competitors||[];
+      const home=sides.find(c=>c.homeAway==='home'),away=sides.find(c=>c.homeAway==='away');
+      if(![home,away].every(c=>typeof c?.form==='string'&&/^[WDL]{4,5}$/.test(c.form)))continue;
+      for(const e of matches){
+        if(!path.startsWith(leagues.get(league(e))[2]+'/')||e.time!==Date.parse(event.date))continue;
+        const same=(side,name)=>[side.team?.displayName,side.team?.shortDisplayName].some(s=>key(s)&&key(s)===key(name));
+        if(same(home,e.home)&&same(away,e.away))forms.set(e.id,[home.form,away.form]);
+      }
+    }
+  }));
+  return forms;
+}
 export async function analyzeGames(ctx,events,request){
   if(!hfReady(ctx.config))throw new SlipError('Your private Hugging Face AI is not configured.');
   const matches=eligible(events,request,ctx.now);
   const codes=[...new Set(matches.map(league))].slice(0,4);
   const tables=new Map(await Promise.all(codes.map(async code=>[code,await table(code,ctx).catch(()=>null)])));
-  const list=[];
-  let prompt='Maximum picks: '+request.count+'. League season data and available prices:\n';
+  const list=[],pairs=new Map();
   for(const e of matches){
     const stats=tables.get(league(e)),home=stats?.get(key(e.home)),away=stats?.get(key(e.away));
-    if(!home||!away||home===away||list.some(x=>x.e.id===e.id))continue;
+    if(home&&away&&home!==away)pairs.set(e.id,[home,away]);
+  }
+  const form=pairs.size===0;
+  const data=form?await formFallback(ctx,matches):pairs;
+  const source=form?'ESPN recent form':'ESPN season stats';
+  let prompt='Maximum picks: '+request.count+'. '+source+' and available prices:\n';
+  for(const e of matches){
+    const [home,away]=data.get(e.id)||[];
+    if(!home||!away||list.some(x=>x.e.id===e.id))continue;
     const options=new Map();
     for(const option of choices){
       try{options.set(option,pick(e,option.toLowerCase()));}catch(err){if(!(err instanceof SlipError))throw err;}
@@ -98,11 +132,16 @@ export async function analyzeGames(ctx,events,request){
     const prices=[...options].map(([k,l])=>k+'='+l.odds).join(' ');
     const line=(list.length+1)+' '+e.home+' ['+home+'] vs '+e.away+' ['+away+'] '+prices+'\n';
     if(prompt.length+line.length>1900||list.length>=6)break;
-    prompt+=line;list.push({e,home,away,options});
+    prompt+=line;list.push({e,home,away,options,form});
   }
-  if(!list.length)throw new SlipError('No upcoming games with matching current ESPN tables and open markets. Try a different league later.');
+  if(!list.length)throw new SlipError('No open games matched current ESPN tables or recent form. Try a different league later.');
+  const task=form?instruction
+    .replace(/Per team:.*?season\./,'Per team: recent W/D/L results (win, draw, loss).')
+    .replace('points and goals per game, defense','recent wins, draws, losses')
+    .replace(/Basis must be .*?\(goals\)\./,'Basis must be FORM.')
+    .replace('2|O2.5|TOTAL','2|X2|FORM'):instruction;
   let result;
-  try{result=await askAI(ctx.config,instruction,prompt,ctx.fetcher);}
+  try{result=await askAI(ctx.config,task,prompt,ctx.fetcher);}
   catch{throw new SlipError('Sammie-AI did not respond. No selections or code were created. Try again later.');}
   result=result.trim().replace(/^\x60\x60\x60(?:text)?\s*|\s*\x60\x60\x60$/gi,'').trim().toUpperCase();
   if(result==='PASS')throw new SlipError('Sammie-AI skipped this set. No code requested.');
@@ -111,11 +150,12 @@ export async function analyzeGames(ctx,events,request){
   if(!lines.length||lines.length>request.count)invalid();
   const picks=[],legs=[],notes=[];
   for(const line of lines){
-    const m=/^\s*([1-6])\s*\|\s*([A-Z0-9.]{1,4})\s*\|\s*(PTS|ATT|DEF|TOTAL)\s*$/.exec(line);
+    const m=/^\s*([1-6])\s*\|\s*([A-Z0-9.]{1,4})\s*\|\s*(PTS|ATT|DEF|TOTAL|FORM)\s*$/.exec(line);
+    if(!m||(m[3]==='FORM')!==form)invalid();
     const row=m&&list[Number(m[1])-1],l=row?.options.get(m?.[2]);
     if(!l||legs.some(x=>x.id===l.id))invalid();
     picks.push({page:row.e.page,id:l.id.split(':').pop(),key:m[2].toLowerCase()});
     legs.push(l);notes.push(evidence(row,m[3]));
   }
-  return {picks,legs,notes,checked:list.length};
+  return {picks,legs,notes,checked:list.length,source};
 }

@@ -130,7 +130,7 @@ export function registerSporty(add){
     const token=randomBytes(4).toString('hex');
     drafts.set(ctx.chat,{token,spec,legs},ctx.now);
     return ['*Preview · '+legs.length+(legs.length===1?' pick*':' picks*'),
-      ...(analysis?['Sammie-AI · '+analysis.checked+' fixtures reviewed\nESPN season stats · SportyBet NG prices\nNo lineups or injury data. Outcomes are uncertain.']:[]),
+      ...(analysis?['Sammie-AI · '+analysis.checked+' fixtures reviewed\n'+analysis.source+' · SportyBet NG prices\nNo lineups or injury data. Outcomes are uncertain.']:[]),
       ...legs.map((leg,i)=>row(leg,i)+(analysis?'\n'+analysis.notes[i]:'')),
       'To request a share code from SportyBet within 2 minutes, send',
       p+'sbbook confirm '+token,'Cancel with '+p+'sbbook cancel',footer].join('\n\n');
