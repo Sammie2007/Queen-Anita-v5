@@ -1,4 +1,6 @@
 import { askAI } from './ai.js';
+import { Readable } from 'node:stream';
+import { collect } from './media.js';
 import { publicJson } from './public-data.js';
 import { boundedCache } from './limits.js';
 import { pick, SlipError } from './sporty.js';
@@ -18,6 +20,7 @@ const leagues=new Map([
   ['saudi',['Saudi Arabia','Saudi Pro League','ksa.1']]
 ]);
 const aliases=new Map([
+  ['spurs','tottenham hotspur'],['leeds','leeds united'],['nott m forest','nottingham forest'],
   ['man city','manchester city'],['man utd','manchester united'],['man united','manchester united'],
   ['newcastle','newcastle united'],['tottenham','tottenham hotspur'],['brighton','brighton hove albion'],
   ['nottm forest','nottingham forest'],['wolves','wolverhampton wanderers'],
@@ -30,11 +33,39 @@ function key(name){
 }
 const league=e=>[...leagues].find(([,data])=>data[0]===e.country&&key(data[1])===key(e.league))?.[0];
 const byClient=new WeakMap();
+// Derive EPL season totals from completed fixtures only. An old season is not a fallback.
+export async function premierLeague(ctx){
+  const [bootstrap,games]=await Promise.all(['bootstrap-static/','fixtures/'].map(async path=>{
+    const r=await ctx.fetcher('https://fantasy.premierleague.com/api/'+path,{
+      redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000),headers:{accept:'application/json'}});
+    if(!r.ok||!r.body)throw Error('No Premier League data');
+    return JSON.parse((await collect(Readable.fromWeb(r.body),4500000,10000)).toString('utf8'));
+  }));
+  const lookup=new Map(bootstrap.teams.map(t=>[t.id,key(t.name)]));
+  const stats=new Map(),seen=new Set();
+  const update=(name,scored,conceded,time)=>{
+    const record=stats.get(name)||{totals:[0,0,0,0],last:0};
+    const x=record.totals;x[0]++;x[1]+=scored===conceded?1:scored>conceded?3:0;
+    x[2]+=scored;x[3]+=conceded;record.last=Math.max(record.last,time);stats.set(name,record);
+  };
+  for(const g of games){
+    const time=Date.parse(g.kickoff_time),home=lookup.get(g.team_h),away=lookup.get(g.team_a);
+    if(g.finished!==true||!(time<ctx.now)||!home||!away||home===away||!g.id||seen.has(g.id))continue;
+    if(![g.team_h_score,g.team_a_score].every(x=>Number.isInteger(x)&&x>=0))continue;
+    seen.add(g.id);
+    update(home,g.team_h_score,g.team_a_score,time);update(away,g.team_a_score,g.team_h_score,time);
+  }
+  return new Map([...stats].filter(([,v])=>v.totals[0]>=4&&ctx.now-v.last<21*86400000).map(([name,v])=>[name,v.totals]));
+}
 async function table(code,ctx){
   if(!byClient.has(ctx.fetcher))byClient.set(ctx.fetcher,boundedCache(12,600000));
   const cache=byClient.get(ctx.fetcher);
   const hit=cache.get(code,ctx.now);
   if(hit)return hit;
+  if(code==='epl'){
+    const season=await premierLeague(ctx).catch(()=>null);
+    if(season?.size){season.source='Premier League results';cache.set(code,season,ctx.now);return season;}
+  }
   const data=await publicJson('https://site.api.espn.com/apis/v2/sports/soccer/'+leagues.get(code)[2]+'/standings',ctx.fetcher);
   const start=Date.parse(data?.season?.startDate),end=Date.parse(data?.season?.endDate);
   if(!(start<=ctx.now&&end>ctx.now))throw Error('Season not current');
@@ -74,6 +105,7 @@ export function eligible(events,request,now){
 }
 const ratios=([played,points,goals,against])=>[points,goals,against].map(x=>(x/played).toFixed(2));
 function evidence(row,basis){
+  if(row.prices)return 'Market only · home / draw / away '+['1','X','2'].map(x=>row.options.get(x).odds).join(' / ')+'. No team stats.';
   if(row.form)return 'Recent form · home '+row.home+' vs away '+row.away+' (W win, D draw, L loss)';
   const a=ratios(row.home),b=ratios(row.away);
   const idx={PTS:0,ATT:1,DEF:2}[basis];
@@ -117,25 +149,30 @@ export async function analyzeGames(ctx,events,request){
     const stats=tables.get(league(e)),home=stats?.get(key(e.home)),away=stats?.get(key(e.away));
     if(home&&away&&home!==away)pairs.set(e.id,[home,away]);
   }
-  const form=pairs.size===0;
-  const data=form?await formFallback(ctx,matches):pairs;
-  const source=form?'ESPN recent form':'ESPN season stats';
+  const data=pairs.size?pairs:await formFallback(ctx,matches);
+  const pricesOnly=data.size===0,form=!pairs.size&&!pricesOnly;
+  const sources=new Set(matches.filter(e=>data.has(e.id)).map(e=>tables.get(league(e))?.source||'ESPN season stats'));
+  const source=pricesOnly?'Market prices only':form?'ESPN recent form':[...sources].join(' + ');
   let prompt='Maximum picks: '+request.count+'. '+source+' and available prices:\n';
   for(const e of matches){
     const [home,away]=data.get(e.id)||[];
-    if(!home||!away||list.some(x=>x.e.id===e.id))continue;
+    if((!pricesOnly&&(!home||!away))||list.some(x=>x.e.id===e.id))continue;
     const options=new Map();
     for(const option of choices){
       try{options.set(option,pick(e,option.toLowerCase()));}catch(err){if(!(err instanceof SlipError))throw err;}
     }
-    if(options.size<2)continue;
+    if(options.size<2||(pricesOnly&&!['1','X','2'].every(k=>options.has(k))))continue;
     const prices=[...options].map(([k,l])=>k+'='+l.odds).join(' ');
-    const line=(list.length+1)+' '+e.home+' ['+home+'] vs '+e.away+' ['+away+'] '+prices+'\n';
+    const line=(list.length+1)+' '+(pricesOnly?e.teams:e.home+' ['+home+'] vs '+e.away+' ['+away+']')+' '+prices+'\n';
     if(prompt.length+line.length>1900||list.length>=6)break;
-    prompt+=line;list.push({e,home,away,options,form});
+    prompt+=line;list.push({e,home,away,options,form,prices:pricesOnly});
   }
   if(!list.length)throw new SlipError('No open games matched current ESPN tables or recent form. Try a different league later.');
-  const task=form?instruction
+  const task=pricesOnly?instruction
+    .replace(/Per team:.*?season\./,'Team statistics are unavailable. Use only the provided market data.')
+    .replace('points and goals per game, defense','relative market prices')
+    .replace(/Basis must be .*?\(goals\)\./,'Basis must be PRICE.')
+    .replace('2|O2.5|TOTAL','2|X2|PRICE'):form?instruction
     .replace(/Per team:.*?season\./,'Per team: recent W/D/L results (win, draw, loss).')
     .replace('points and goals per game, defense','recent wins, draws, losses')
     .replace(/Basis must be .*?\(goals\)\./,'Basis must be FORM.')
@@ -150,8 +187,8 @@ export async function analyzeGames(ctx,events,request){
   if(!lines.length||lines.length>request.count)invalid();
   const picks=[],legs=[],notes=[];
   for(const line of lines){
-    const m=/^\s*([1-6])\s*\|\s*([A-Z0-9.]{1,4})\s*\|\s*(PTS|ATT|DEF|TOTAL|FORM)\s*$/.exec(line);
-    if(!m||(m[3]==='FORM')!==form)invalid();
+    const m=/^\s*([1-6])\s*\|\s*([A-Z0-9.]{1,4})\s*\|\s*(PTS|ATT|DEF|TOTAL|FORM|PRICE)\s*$/.exec(line);
+    if(!m||(m[3]==='FORM')!==form||(m[3]==='PRICE')!==pricesOnly)invalid();
     const row=m&&list[Number(m[1])-1],l=row?.options.get(m?.[2]);
     if(!l||legs.some(x=>x.id===l.id))invalid();
     picks.push({page:row.e.page,id:l.id.split(':').pop(),key:m[2].toLowerCase()});

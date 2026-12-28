@@ -102,3 +102,18 @@ test('fallback uses matched fixture form only for an exact league, kickoff and b
     else{assert.match(msg,/ESPN recent form/);assert.match(msg,/WWDDW vs away LWWDL/);assert.match(JSON.parse(s.hf[0][1].body).data[0],/Basis must be FORM/);}
   }
 });
+test('EPL totals count unique, finished, recent games only',async()=>{
+  const {premierLeague}=await import('../src/services/sporty-ai.js');
+  const games=[1,2,3,4,4,5].map(id=>({id,finished:id!==5,kickoff_time:new Date(now-id*86400000).toISOString(),team_h:1,team_a:2,team_h_score:1,team_a_score:0}));
+  const fetcher=async url=>Response.json(url.endsWith('fixtures/')?games:{teams:[{id:1,name:'Spurs'},{id:2,name:'Leeds'}]});
+  const table=await premierLeague({fetcher,now});
+  assert.deepEqual(table.get('tottenham hotspur'),[4,12,4,0]);assert.deepEqual(table.get('leeds united'),[4,0,0,4]);
+  assert.equal((await premierLeague({fetcher,now:now+22*86400000})).size,0);
+});
+test('no team data labels prices only and rejects made-up statistical grounds',async()=>{
+  const s=setup();s.stats.children=[];
+  s.events[0].markets[0].outcomes.push({id:'2',isActive:1,desc:'Draw',odds:'3.2'});
+  s.reply='1|1|PRICE';const msg=await s.run();
+  assert.match(msg,/Market prices only/);assert.match(msg,/No team stats/);
+  s.reply='1|1|ATT';assert.doesNotMatch(await s.run(),/confirm/);
+});
