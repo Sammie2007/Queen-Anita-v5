@@ -1,4 +1,5 @@
 import { registerCore } from './core.js';
+import { registerSporty } from './sporty.js';
 import { registerGroup } from './group.js';
 import { registerFun } from './fun.js';
 import { registerMedia } from './media.js';
@@ -19,5 +20,6 @@ export function createRegistry() {
     canonical.push(entry);
   };
   for (const register of [registerCore,registerGroup,registerFun,registerRpg,registerMedia,registerAI,registerExtras,registerSearch,registerProviderRoutes,registerMediaCloud,registerAdvanced]) register(add);
+  registerSporty(add);
   return { registry, canonical };
 }

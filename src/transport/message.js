@@ -33,5 +33,7 @@ export function parseMessage(m, ownIds=[]){
   // Saving is stricter than in-memory conversion: do not export disappearing messages either.
   const ordinary=media=>media&&!Number(media.message.contextInfo?.expiration||0)&&!Number(context.expiration||0);
   const savableMedia=directMedia?(!m.message.ephemeralMessage&&ordinary(directMedia)?directMedia:null):(quotedKey&&!context.quotedMessage?.ephemeralMessage&&ordinary(quotedMedia)?quotedMedia:null);
-  return {text,mentions,quotedSender:quotedKey?quotedSender:'',quotedKey,directMedia,media:directMedia||(quotedKey?quotedMedia:null),savableMedia};
+  const quotedText=quotedKey&&!context.quotedMessage?.ephemeralMessage&&!Number(context.expiration||0)
+    ? (q.conversation||q.extendedTextMessage?.text||(ordinary(quotedMedia)?quotedMedia.message.caption:'')||''):'';
+  return {text,mentions,quotedText,quotedSender:quotedKey?quotedSender:'',quotedKey,directMedia,media:directMedia||(quotedKey?quotedMedia:null),savableMedia};
 }

@@ -124,3 +124,17 @@ License: Apache-2.0 for the newly implemented project. Third-party libraries ret
 - `.livesports` lists today's football scoreboard with live matches first. Try `.livesports epl`, `.livesports nba`, `.livesports epl Chelsea`, `.leagues`, `.fixtures epl tomorrow`, `.results epl`, `.table epl` or `.sportsnews`. Use YYYY-MM-DD for a date. Match times use the bot time zone. The board shows the provider's selected games and can lag. ESPN's [community-documented endpoints](https://github.com/withqwerty/football-docs/blob/main/docs/espn/api-access.md) are unofficial and can change. A scoreboard is cached for up to 30 seconds.
 - `.menu explore` lists film, series, song, album, podcast, book, classic literature, currency, holiday, capital, vocabulary, air quality, forecast, recipe, Pokémon, GitHub and npm lookups. Try `.movie Inception`, `.book Things Fall Apart`, `.fx 100 USD NGN`, `.holidays NG`, `.forecast Lagos` and `.repos open-meteo`.
 - Public services receive the lookup term or location. Never include secrets. Music commands only provide metadata and links. Providers can rate-limit requests. No new API keys are needed. Weather data comes from [Open-Meteo](https://open-meteo.com/) and air quality data from CAMS via Open-Meteo. Review provider terms before commercial use.
+
+### SportyBet Nigeria · self-chat only · 18+
+
+Open `.sporty` for help. The bot handles anonymous reservations only. It never requests a betting login, accepts a stake or places a wager. Booking codes may be shared by anyone who knows them. Prices and availability can change.
+
+- `.codes` searches public listings from SharpPunter, SureCodes24 and SportPremi. Up to 12 unique results, with checks for the first three. Source pages are cached for two minutes. No predictions or guarantees.
+- Paste text after `.codes` or reply to an ordinary message with `.codes` to extract candidate codes locally. The bot does not follow pasted links, scan chats in the background or send the original message to the provider.
+- `.checkcode CODE` checks an NG code, ten picks per page. Use `.checkcode CODE page 2` for more.
+- `.sbmatches` lists upcoming football matches in Lagos time. Use `.sbmatches page 2` or `.sbmatches Arsenal` (team or league filter across up to 150 upcoming fixtures). Use the displayed IDs within ten minutes.
+- `.sbbook ID:1 ID:X` previews your choices. Use a different ID for each match. Options include 1, X, 2, 1X, 12, X2, GG, NG and goal totals such as O2.5 or U2.5.
+- `.sbrebook CODE 1,3` previews only the first and third rows of an existing code. Omit row numbers for the full slip. Limit 20 selections, one per match.
+- Review the teams, times, selections and prices. Send the exact `.sbbook confirm` command in the preview within two minutes or use `.sbbook cancel`. A new preview replaces the previous one. A restart clears all previews.
+
+The [SportyBet Nigeria website](https://www.sportybet.com/ng/) uses undocumented endpoints for fixtures and sharing. Their availability and schemas may change. Only the explicit confirmation sends a selection list to the anonymous share endpoint. The bot refreshes selections first and declines to display a code for an incomplete or mismatched response. It does not retry a submission when the response is uncertain.
