@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { boundedCache } from '../services/limits.js';
+import { analyzeGames, eligible, hfReady, parseRequest } from '../services/sporty-ai.js';
 import { SlipError, codeLink, compare, createShare, discover, extractCodes, fixtures, lookup, pick, stamp, verify } from '../services/sporty.js';
 
 const personal=c=>c.owner&&c.selfChat&&!c.group;
@@ -7,6 +8,7 @@ const footer='18+ · A code only saves a slip. No stake or bet placed.';
 const markets='1 home · X draw · 2 away\n1X / 12 / X2 double chance · GG / NG both teams score yes / no · O2.5 / U2.5 total goals';
 const help=p=>[
   '*SportyBet Nigeria*  ·  self-chat',
+  p+'aibook 2 epl  —  Sammie-AI analyzes up to six games and drafts up to two selections',
   p+'codes  —  search three public sources',
   p+'codes <text>  —  extract locally, or reply to a message',
   p+'checkcode CODE  —  inspect a slip',
@@ -25,8 +27,8 @@ const inputError=message=>{throw new SlipError(message);};
 export function registerSporty(add){
   const pages=boundedCache(6,45000), seen=boundedCache(500,10*60000);
   const drafts=boundedCache(4,2*60000), feeds=boundedCache(1,120000);
-  const command=(name,description,run,aliases=[])=>add({
-    name,aliases,description,role:'owner',category:'Sports',enabled:personal,
+  const command=(name,description,run,aliases=[],enabled=personal)=>add({
+    name,aliases,description,role:'owner',category:'Sports',enabled,
     handler:async ctx=>{
       if(!personal(ctx))return;
       let result;
@@ -121,15 +123,32 @@ export function registerSporty(add){
       return pick(event,key);
     });
   }
-  async function preview(ctx,p,spec){
-    const legs=await resolve(ctx,spec);
+  async function preview(ctx,p,spec,analysis){
+    const legs=await resolve(ctx,spec,!!analysis);
     verify(legs,ctx.now);
+    if(analysis)compare(analysis.legs,legs);
     const token=randomBytes(4).toString('hex');
     drafts.set(ctx.chat,{token,spec,legs},ctx.now);
-    return ['*Preview · '+legs.length+' picks*',...legs.map(row),
+    return ['*Preview · '+legs.length+(legs.length===1?' pick*':' picks*'),
+      ...(analysis?['Sammie-AI · '+analysis.checked+' fixtures reviewed\nESPN season stats · SportyBet NG prices\nNo lineups or injury data. Outcomes are uncertain.']:[]),
+      ...legs.map((leg,i)=>row(leg,i)+(analysis?'\n'+analysis.notes[i]:'')),
       'To request a share code from SportyBet within 2 minutes, send',
       p+'sbbook confirm '+token,'Cancel with '+p+'sbbook cancel',footer].join('\n\n');
   }
+  command('aibook','Hugging Face match analysis and SportyBet preview · aibook 2 epl',async(ctx,p,args)=>{
+    const request=parseRequest(args,p);
+    if(!hfReady(ctx.config))inputError('Configure your Hugging Face AI first.');
+    const start=Date.now();
+    const first=await load(ctx,1,true);
+    const events=[...first.events];
+    for(let n=2;n<=Math.min(first.pages,3)&&eligible(events,request,ctx.now).length<6;n++){
+      events.push(...(await load(ctx,n)).events);
+    }
+    if(!eligible(events,request,ctx.now).length)return 'No supported upcoming games in this sample. Try '+p+'aibook without a league filter.';
+    const analysis=await analyzeGames(ctx,events,request);
+    const current={...ctx,now:ctx.now+Math.max(0,Date.now()-start)};
+    return preview(current,p,{picks:analysis.picks},analysis);
+  },['sportyai','sbai'],ctx=>personal(ctx)&&hfReady(ctx.config));
   command('sbbook','Preview picks from sbmatches, then confirm to create a share code',async(ctx,p,args)=>{
     if(/^cancel$/i.test(args)){drafts.delete(ctx.chat);return 'Preview cleared.';}
     const m=/^confirm\s+([a-f0-9]{8})$/i.exec(args);

@@ -95,9 +95,10 @@ export async function fixtures(fetcher,page,now){
   const query=new URLSearchParams({sportId:'sr:sport:1',marketId:'1,18,10,29',pageSize:'50',pageNum:String(page),todayGames:'false',timeline:'72'});
   const data=await request(fetcher,api+'factsCenter/pcUpcomingEvents?'+query);
   if(!Array.isArray(data.tournaments))throw Error('Fixture list unavailable');
-  const events=data.tournaments.flatMap(t=>(t.events||[]).map(e=>({
-    ...eventInfo(e),league:clean(t.name),page,
-    options:(e.markets||[]).flatMap(m=>(m.outcomes||[]).map(o=>leg(e,m,o,now))).filter(l=>l.active)
+  const events=data.tournaments.flatMap(t=>(t.events||[]).filter(e=>!e.banned).map(e=>({
+    ...eventInfo(e),league:clean(t.name),country:clean(t.categoryName),page,
+    home:clean(e.homeTeamName),away:clean(e.awayTeamName),
+    options:(e.markets||[]).filter(m=>!m.banned).flatMap(m=>(m.outcomes||[]).filter(o=>!o.banned).map(o=>leg(e,m,o,now))).filter(l=>l.active)
   }))).filter(e=>e.options.length).sort((a,b)=>a.time-b.time);
   return {events,pages:Math.min(20,Math.max(1,Math.ceil(Number(data.totalNum||50)/50)))};
 }

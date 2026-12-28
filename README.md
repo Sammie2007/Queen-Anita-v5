@@ -138,3 +138,11 @@ Open `.sporty` for help. The bot handles anonymous reservations only. It never r
 - Review the teams, times, selections and prices. Send the exact `.sbbook confirm` command in the preview within two minutes or use `.sbbook cancel`. A new preview replaces the previous one. A restart clears all previews.
 
 The [SportyBet Nigeria website](https://www.sportybet.com/ng/) uses undocumented endpoints for fixtures and sharing. Their availability and schemas may change. Only the explicit confirmation sends a selection list to the anonymous share endpoint. The bot refreshes selections first and declines to display a code for an incomplete or mismatched response. It does not retry a submission when the response is uncertain.
+
+#### Sammie-AI football preview
+
+Use `.aibook` (default up to two picks), `.aibook 1` or `.aibook 2 epl` in the owner's self-chat. Aliases are `.sportyai` and `.sbai`. Use `.aibook help` for the league filters. This requires the existing private Hugging Face Gradio chat configuration. No fallback to a different provider.
+
+The command samples up to six upcoming matches from the first three fixture batches and up to four supported leagues. It skips matches starting within 15 minutes and those without a matching current ESPN season table for both teams. It sends only team names, season totals, available markets, prices and the requested count to the configured Space. Season averages are descriptive. They do not account for injuries, lineups, recent form or home/away splits.
+
+Sammie-AI can pass or choose one listed outcome per match, up to three matches. The bot computes the displayed statistics itself and rejects unsupported output. It refreshes the selections before the preview and again on confirmation. Use the exact `.sbbook confirm` command shown in the preview within two minutes to request a non-staking code, or `.sbbook cancel`. No selection guarantees a result.
