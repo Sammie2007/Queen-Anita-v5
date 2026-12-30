@@ -6,6 +6,36 @@ Sammie-MD is an independently developed WhatsApp linked-device bot with a brande
 
 ## Quick start — Linux, Windows, macOS or Android (Termux)
 
+### Pair on your device
+
+Set up your own copy of Sammie-MD. It runs on your device and can read and send WhatsApp messages as you. Only link an account you own, on a device you control. This uses the unofficial Baileys client. Review the source before linking.
+
+**Android · first setup in Termux**
+
+Open Termux in your home folder. Copy this block to install the prerequisites and launch the private browser form. Keep Termux open.
+
+```sh
+cd "$HOME" &&
+pkg install git nodejs-lts ffmpeg &&
+git clone --single-branch --branch security/clean-starter https://github.com/Sammie2007/Queen-Anita-v5.git Sammie-MD &&
+cd Sammie-MD &&
+npm ci --ignore-scripts &&
+cp .env.example .env &&
+npm run pair:web
+```
+
+**Already installed on your phone or computer?** Run `npm run pair:web` in your Sammie-MD folder while the bot is stopped. For a first install on a computer, follow the desktop setup below first.
+
+1. Open the full private `http://127.0.0.1` link printed by your terminal on that same device. Keep the part after `#`.
+2. Enter your own number with the country code, digits only. Tap **Generate pairing code**.
+3. In WhatsApp, open **Linked devices → Link a device → Link with phone number instead**. Enter the code from your own form.
+4. After connection, send `.menu` to yourself. Keep the process running. To resume later, run `npm start` in the same folder.
+
+Never send anyone your pairing URL, code or session files. To revoke access, log out of that device under **Linked devices**.
+
+### Desktop setup and requirements
+
+
 You need Node.js **22.13+ (24 LTS recommended)**, npm, Git, an internet connection, and FFmpeg for media conversion. Baileys is an unofficial WhatsApp Web library, not an official WhatsApp API; use it only for your own authorized account and follow WhatsApp's terms. Linked-device protocol changes or account restrictions can interrupt service. Do not use it for unsolicited or bulk messaging.
 
 ```sh
