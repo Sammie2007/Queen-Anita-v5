@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+import { collect } from '../services/media.js';
 import { registerExplore } from './explore.js';
 import { registerSports } from './sports.js';
 import { publicJson, serviceUrl } from '../services/public-data.js';
@@ -33,6 +35,25 @@ export function registerSearch(add){
   if(!/^https:\/\/is\.gd\/[A-Za-z0-9]+$/.test(out?.shorturl||''))return ctx.reply('Shortening service rejected the link.');
   return ctx.reply('Public short link: '+out.shorturl+'\nOriginal: '+u.href);
  },{role:'owner'});
+ a('juiceinfo','Find Juice WRLD track information and official listening options',async ctx=>{
+  const term=query(ctx);
+  if(!term)return ctx.reply('Use '+ctx.config.prefix+'juiceinfo song title.');
+  const url=serviceUrl('https://juicewrldapi.com/juicewrld/songs/',{search:term,category:'released',page_size:'3'});
+  let data;
+  try{
+   data=await ctx.withAI(async()=>{
+    const response=await (ctx.fetcher||fetch)(url,{redirect:'error',signal:AbortSignal.timeout(12000),headers:{accept:'application/json','user-agent':'Sammie-MD/1.0 (personal bot)'}});
+    if(!response.ok||!response.body)throw Error('Catalogue unavailable.');
+    return JSON.parse((await collect(Readable.fromWeb(response.body),512000,12000)).toString('utf8'));
+   });
+  }catch{return ctx.reply('Juice WRLD catalogue is temporarily unavailable. Try again later.');}
+  const results=Array.isArray(data?.results)?data.results.filter(v=>v?.category==='released'&&typeof v.name==='string'&&v.name.trim()).slice(0,3):[];
+  if(!results.length)return ctx.reply('No matching released songs found.');
+  return ctx.reply(results.map(v=>{
+   const title=line(v.name,120),artist=line(v.credited_artists,120)||'Juice WRLD';
+   return [title+' — '+artist, v.length?'Duration: '+line(v.length,30):'',v.era?.name?'Era: '+line(v.era.name,100):'', 'Spotify search: https://open.spotify.com/search/'+encodeURIComponent(title+' Juice WRLD')].filter(Boolean).join('\n');
+  }).join('\n\n')+'\n\nSource: Juice WRLD API • Track information only.');
+ });
  a('github','Public GitHub repository information',async ctx=>{
   if(!repoPattern.test(ctx.args))return ctx.reply('Use github owner/repository.');
   const x=await get(ctx,'https://api.github.com/repos/'+ctx.args);
