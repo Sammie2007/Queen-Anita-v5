@@ -1,0 +1,10 @@
+torch==2.10.0
+torchvision==0.25.0
+transformers==4.56.2
+diffusers==0.35.2
+accelerate>=1.0,<2
+safetensors>=0.4.5
+spaces
+Pillow>=10.4,<13
+rembg[cpu]==2.0.66
+faster-whisper==1.2.1
